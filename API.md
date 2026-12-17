@@ -52,7 +52,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 - `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort), es sind tausende.
 - Filter „library“: danach `/options?library_id=` neu laden, weil Genres, Jahre und Freigaben andere sind.
   Ohne Vorgabe gilt die größte eingeschaltete Bibliothek. Eine in Jellyfin abgeschaltete bleibt wählbar.
-- Filter „hdr“ (`any`, `dv`) und `quality:4k`: kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil Jellyfin
+- Filter „source“ (Stream, TO, NAS …), „hdr“ (`any`, `dv`) und `quality:4k`: gelten zusammen für dieselbe Fassung und kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil Jellyfin
   nicht nach HDR filtern kann. HDR ist nur bei Titeln bekannt, die Jellyfin schon einmal geprüft hat.
 - Blättern: `start` = `next_start` der letzten Antwort, bis es leer ist. „Zufällig“ liefert höchstens 300 Titel;
   eine neue Anfrage mit `start=0` mischt neu.

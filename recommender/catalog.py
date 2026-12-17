@@ -1,4 +1,4 @@
-"""Bildqualität und Doppelgänger aller Filme.
+"""Bildqualität, Quellen und Doppelgänger aller Filme.
 
 Jellyfin kann nicht nach HDR filtern und erkennt 4K nur bei bereits geprüften Dateien.
 Deshalb geht dieser Katalog einmal am Tag in Ruhe durch die Filmbibliotheken und merkt
@@ -11,29 +11,36 @@ import json
 import logging
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 from .jellyfin import Jellyfin, norm_id
-from .present import is_4k, streams_of
+from .present import distinct_sources, is_4k, source_names, streams_of
 
 PAGE = 500
 MAX_AGE = 24 * 3600
+FORMAT = 2  # Aufbau der gespeicherten Datei
+SOURCE = "quelle:"
+
+Versions = list[set[str]]  # Merkmale je Fassung
 log = logging.getLogger("uvicorn.error")
 
 
-def traits(item: dict) -> set[str]:
-    out: set[str] = set()
-    for source in item.get("MediaSources") or []:
+def traits(item: dict) -> list[set[str]]:
+    """Merkmale je Fassung, damit „4K“ und „TO“ zusammen eine 4K-Fassung von TO bedeuten."""
+    out: list[set[str]] = []
+    sources = distinct_sources(item.get("MediaSources") or [])
+    for source, name in zip(sources, source_names(sources)):
+        marks = {SOURCE + name.partition("/")[0]} if name else set()
         if is_4k(source):
-            out.add("4k")
-        if source.get("Protocol") == "File":
-            out.add("file")
+            marks.add("4k")
         for s in streams_of(source, "Video"):
             kind = s.get("VideoRangeType") or ""
             if kind.startswith(("HDR", "HLG", "DOVI")):
-                out.add("hdr")
+                marks.add("hdr")
             if kind.startswith("DOVI"):
-                out.add("dv")
+                marks.add("dv")
+        out.append(marks)
     return out
 
 
@@ -41,7 +48,7 @@ class Catalog:
     def __init__(self, jf: Jellyfin, path: Path | None = None, pause: float = 1.0):
         self.jf, self.path, self.pause = jf, path, pause
         self.built = 0.0
-        self.folders: dict[str, dict[str, set[str]]] = {}  # Bibliothek -> Titel -> Merkmale
+        self.folders: dict[str, dict[str, Versions]] = {}  # Bibliothek -> Titel -> Fassungen
         self._twin: dict[str, str] = {}
         self._stop = threading.Event()
 
@@ -49,9 +56,9 @@ class Catalog:
 
     def build(self) -> None:
         """Alle Filmbibliotheken lesen, die benutzte zuerst."""
-        raw: list[tuple[str, dict[str, tuple[str | None, set[str]]]]] = []
+        raw: list[tuple[str, dict[str, tuple[str | None, Versions]]]] = []
         for folder in self._movie_folders():
-            titles: dict[str, tuple[str | None, set[str]]] = {}
+            titles: dict[str, tuple[str | None, Versions]] = {}
             start = 0
             while True:
                 data = self.jf.get("/Items", parentId=folder, Recursive="true", IncludeItemTypes="Movie", collapseBoxSetItems="false",
@@ -77,17 +84,17 @@ class Catalog:
                 found.append(((f.get("LibraryOptions") or {}).get("Enabled", True) is False, norm_id(f["ItemId"])))
         return [i for _, i in sorted(found)]
 
-    def _apply(self, raw: list[tuple[str, dict[str, tuple[str | None, set[str]]]]]) -> None:
+    def _apply(self, raw: list[tuple[str, dict[str, tuple[str | None, Versions]]]]) -> None:
         ranges: dict[str, set[str]] = {}
         home: dict[str, str] = {}
         for _, titles in raw:
-            for i, (tmdb, marks) in titles.items():
+            for i, (tmdb, versions) in titles.items():
                 if tmdb:
-                    ranges.setdefault(tmdb, set()).update(marks & {"hdr", "dv"})
+                    ranges.setdefault(tmdb, set()).update(m for v in versions for m in v & {"hdr", "dv"})
                     home.setdefault(tmdb, i)
         self._twin = {i: home[tmdb] for _, titles in raw for i, (tmdb, _) in titles.items() if tmdb and home[tmdb] != i}
-        self.folders = {folder: {i: marks | ranges.get(tmdb or "", set()) if "4k" in marks else marks
-                                 for i, (tmdb, marks) in titles.items()} for folder, titles in raw}
+        self.folders = {folder: {i: [v | ranges.get(tmdb or "", set()) if "4k" in v else v for v in versions]
+                                 for i, (tmdb, versions) in titles.items()} for folder, titles in raw}
 
     # ---- Auskunft ----------------------------------------------------------
 
@@ -95,8 +102,16 @@ class Catalog:
     def ready(self) -> bool:
         return bool(self.folders)
 
-    def find(self, folder: str, wanted: set[str]) -> list[str]:
-        return [i for i, marks in self.folders.get(folder, {}).items() if wanted <= marks]
+    def find(self, folder: str, wanted: set[str], sources: set[str] = frozenset()) -> list[str]:
+        """Titel mit einer Fassung, die alles Gewünschte hat und aus einer der Quellen kommt."""
+        origin = {SOURCE + s for s in sources}
+        return [i for i, versions in self.folders.get(folder, {}).items()
+                if any(wanted <= v and (not origin or origin & v) for v in versions)]
+
+    def sources(self, folder: str) -> list[str]:
+        """Vorhandene Quellen, häufigste zuerst. Einzelfälle sind Tippfehler im Dateinamen."""
+        count = Counter(m for versions in self.folders.get(folder, {}).values() for m in set().union(*versions) if m.startswith(SOURCE))
+        return [m.removeprefix(SOURCE) for m, n in count.most_common(12) if n >= 5]
 
     def prefer(self, item_id: str) -> str:
         """Derselbe Film in der benutzten Bibliothek."""
@@ -112,8 +127,8 @@ class Catalog:
     def _save(self) -> None:
         if not self.path:
             return
-        data = {"built": self.built, "twin": self._twin,
-                "folders": {f: {i: sorted(m) for i, m in t.items()} for f, t in self.folders.items()}}
+        data = {"format": FORMAT, "built": self.built, "twin": self._twin,
+                "folders": {f: {i: [sorted(v) for v in m] for i, m in t.items()} for f, t in self.folders.items()}}
         tmp = self.path.with_suffix(".neu")
         tmp.write_text(json.dumps(data))
         tmp.replace(self.path)
@@ -121,7 +136,9 @@ class Catalog:
     def load(self) -> None:
         try:
             data = json.loads(self.path.read_text()) if self.path else {}
-            self.folders = {f: {i: set(m) for i, m in t.items()} for f, t in data["folders"].items()}
+            if data.get("format") != FORMAT:
+                return
+            self.folders = {f: {i: [set(v) for v in m] for i, m in t.items()} for f, t in data["folders"].items()}
             self._twin, self.built = data["twin"], data["built"]
         except (OSError, ValueError, KeyError):
             pass  # wird neu aufgebaut

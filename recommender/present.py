@@ -173,17 +173,36 @@ def distinct_sources(sources: list[dict]) -> list[dict]:
     """Jede Adresse nur einmal: In alten Ordnern liegt dieselbe Quelle mehrfach."""
     out: dict[str, dict] = {}
     for s in sources:
-        out.setdefault(s.get("Path") or s["Id"], s)
+        out.setdefault(s.get("Path") or s.get("Id") or str(len(out)), s)
     return list(out.values())
+
+
+def _own_name(source: dict) -> str:
+    name = re.sub(r"^.*\[tmdbid-\d+\](?: - )?", "", source.get("Name") or "")
+    name = re.sub(r"^.* - (?=\d+ \D)", "", name)  # Ordner ohne TMDB-Nummer: „Film (2007) - 3 TO“
+    name = re.sub(r"\b4K\b", "", name, flags=re.I).strip()
+    return re.sub(r"^\d+\s+(?=\D)|(?<=\D)\s+\d+$|^\d+$", "", name).strip()  # Rangnummer des Dateinamens
+
+
+def source_names(sources: list[dict]) -> list[str]:
+    """Woher jede Fassung kommt: „Stream“, „TO“, „NAS“ … aus dem Dateinamen.
+
+    Jellyfin kürzt gemeinsame Namensteile weg: Neben „2 Stream“ heißt „2 Stream 4K“ nur noch „4K“.
+    Solche Fassungen gehören zur selben Quelle wie die davor.
+    """
+    out: list[str] = []
+    for s in sources:
+        name = _own_name(s)
+        if s.get("Protocol") == "File":
+            name = name if name.startswith("NAS") else "NAS"
+        out.append(name or (out[-1] if out else ""))
+    return out
 
 
 def version_labels(sources: list[dict]) -> list[str]:
     """„Stream · 4K · HDR“ statt Dateiname. Gleiche Namen werden nummeriert."""
     labels: list[str] = []
-    for n, s in enumerate(sources):
-        name = re.sub(r"^.*\[tmdbid-\d+\](?: - )?", "", s.get("Name") or "")
-        name = re.sub(r"\b4K\b", "", name, flags=re.I).strip()
-        name = re.sub(r"^\d+\s+(?=\D)|(?<=\D)\s+\d+$|^\d+$", "", name).strip()  # Rangnummer des Dateinamens
+    for n, (s, name) in enumerate(zip(sources, source_names(sources))):
         video = streams_of(s, "Video")
         width, kind = (video[0].get("Width") or 0, video[0].get("VideoRangeType") or "") if video else (0, "")
         size = "4K" if is_4k(s) else "Full HD" if width >= 1800 else "HD" if width >= 1200 else "SD" if width else ""

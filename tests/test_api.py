@@ -445,9 +445,10 @@ def test_versions_are_distinct_and_readable():
             source("3", "2", "http://x/c.mkv"), source("4", "3", "http://x/a.mkv", width=3840)]
     left = distinct_sources(four)
     assert [s["Id"] for s in left] == ["1", "2", "3"]
-    assert version_labels(left) == ["Stream · 4K · HDR", "Full HD (1)", "Full HD (2)"]
+    assert version_labels(left) == ["Stream · 4K · HDR", "Stream · Full HD (1)", "Stream · Full HD (2)"]
     bare = [{"Id": "1", "Name": title + "2 Stream"}, {"Id": "2", "Name": "4K"}, {"Id": "3", "Name": title + "3 TO"}, {"Id": "4", "Name": "4 NAS 2"}]
-    assert version_labels(bare) == ["Stream", "4K", "TO", "NAS"]
+    assert version_labels([{"Id": "1", "Name": "Air - Der Film (2007) - 3 TO"}]) == ["TO"]
+    assert version_labels(bare) == ["Stream", "Stream · 4K", "TO", "NAS"]
 
 
 def test_catalog_finds_hdr_and_prefers_enabled_library(tmp_path):
@@ -475,12 +476,14 @@ def test_catalog_finds_hdr_and_prefers_enabled_library(tmp_path):
 def test_hdr_filter(client):
     hdr = {**P, "f": ["hdr:any", "quality:4k"]}
     assert "eingelesen" in client.get("/api/v1/library/movies", params=hdr).json()["message"]
-    client.app.state.service.library.catalog.folders = {LIB: {MOVIE: {"4k", "hdr"}, TWIN: {"4k"}}}
+    client.app.state.service.library.catalog.folders = {LIB: {MOVIE: [{"4k", "hdr", "quelle:TO"}, {"quelle:NAS"}], TWIN: [{"4k"}]}}
     for sort in ("name", "added", "rating", "age", "runtime", "played", "plays", "random"):
         d = client.get("/api/v1/library/movies", params={**hdr, "sort": sort, "order": "desc"}).json()
         assert [i["id"] for i in d["items"]] == [MOVIE] and d["total_text"] == "1 Film"
     assert client.get("/api/v1/library/movies", params={**P, "f": "hdr:any"}).json()["total"] == 1
-    assert client.get("/api/v1/library/movies", params={**P, "f": ["hdr:dv"]}).json()["total"] == 0
+    total = lambda *f: client.get("/api/v1/library/movies", params={**P, "f": f}).json()["total"]
+    assert total("hdr:dv") == 0 and total("source:NAS") == total("source:NAS", "source:Stream") == total("source:TO", "hdr:any") == 1
+    assert total("source:NAS", "hdr:any") == total("source:Stream") == 0  # gilt für dieselbe Fassung
 
 
 def test_ts_profile_only_lists_codecs_that_fit():
