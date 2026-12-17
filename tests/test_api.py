@@ -448,6 +448,8 @@ def test_versions_are_distinct_and_readable():
     assert version_labels(left) == ["Stream · 4K · HDR", "Stream · Full HD (1)", "Stream · Full HD (2)"]
     bare = [{"Id": "1", "Name": title + "2 Stream"}, {"Id": "2", "Name": "4K"}, {"Id": "3", "Name": title + "3 TO"}, {"Id": "4", "Name": "4 NAS 2"}]
     assert version_labels([{"Id": "1", "Name": "Air - Der Film (2007) - 3 TO"}]) == ["TO"]
+    fresh = {"Id": "1", "Name": title + "3 TO", "Protocol": "File", "Path": "/lotse/Film - 3 TO.strm"}
+    assert version_labels([fresh, {**fresh, "Name": title + "4 NAS", "Path": "/lotse/Film - 4 NAS.mkv"}]) == ["TO", "NAS"]
     assert version_labels(bare) == ["Stream", "Stream · 4K", "TO", "NAS"]
 
 

@@ -193,7 +193,8 @@ def source_names(sources: list[dict]) -> list[str]:
     out: list[str] = []
     for s in sources:
         name = _own_name(s)
-        if s.get("Protocol") == "File":
+        # Neu eingelesene .strm meldet Jellyfin zunächst ebenfalls als „File“. Auf dem NAS liegen nur echte Videodateien.
+        if s.get("Protocol") == "File" and not (s.get("Path") or "").lower().endswith(".strm"):
             name = name if name.startswith("NAS") else "NAS"
         out.append(name or (out[-1] if out else ""))
     return out
