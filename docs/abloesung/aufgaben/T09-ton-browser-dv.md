@@ -1,5 +1,7 @@
 # T09 Ton für den Browser und Dolby-Vision-Fassungswahl
 
+T01: 11 echte Transcodes in 3 Tagen, 2 davon mit VAAPI. Ursache offen; Video-Umwandlung nicht von vornherein streichen. DV-Anteil ungemessen (297 von 300 Filmen sind .strm), Messung per ffprobe braucht Markus' Okay.
+
 - Abhängig von: T01, T07
 - Umfang (Schätzung, ungeprüft): M
 - Funktionen/Bezug: B5 (klein), B6

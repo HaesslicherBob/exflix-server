@@ -1,5 +1,7 @@
 # T10 Profile, Kindersicherung, Anmeldung
 
+**Hochgestuft (T01-Ergebnis):** Alle 4 Nutzer sind in Jellyfin Administratoren, nur Amelie hat eine Altersgrenze (FSK 14). Ein echtes Kinderprofil gibt es heute nicht. Zuerst klären, welche Profile wirklich eingeschränkt sein sollen (Markus), dann umsetzen.
+
 - Abhängig von: T03, T05
 - Umfang (Schätzung, ungeprüft): M
 - Funktionen/Bezug: C2, D5, D6
