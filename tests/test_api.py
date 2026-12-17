@@ -14,11 +14,12 @@ from recommender.main import create_app
 from recommender.media import strip_key
 from recommender.playback import safe_query
 from recommender.present import age_text, clean_name, duration_text
-from recommender.service import distinct
+from recommender.library import distinct
 from recommender.tmdb import Tmdb
 
 KEY = "geheim00geheim00geheim00geheim00"
 USER, MOVIE, SERIES, SEASON, EP1, EP2, TWIN = (c * 32 for c in "a1234b5")
+LIB, LIB_SMALL, LIB_SERIES = (c * 32 for c in "def")
 H = 36_000_000_000  # eine Stunde in Ticks
 VIDEO = bytes(range(256)) * 8
 
@@ -76,6 +77,29 @@ class Fake(BaseHTTPRequestHandler):
             return self.out([{"Id": USER, "Name": "Test"}])
         if p == "/UserItems/Resume":
             return items([MOVIE])
+        if p == "/Library/VirtualFolders":
+            return self.out([{"Name": "Klein", "CollectionType": "movies", "ItemId": dashed(LIB_SMALL)},
+                             {"Name": "Filme", "CollectionType": "movies", "ItemId": dashed(LIB)},
+                             {"Name": "Serien", "CollectionType": "tvshows", "ItemId": LIB_SERIES}, {"Name": "Im Aufbau"}])
+        if p == "/Genres":
+            return self.out({"Items": [{"Name": "Drama"}, {"Name": "Krimi"}]})
+        if p == "/Items/Filters":
+            return self.out({"Genres": ["Drama"], "Years": [1994, 2003, 2024], "OfficialRatings": ["FSK-12", "DE-12", "FSK-6"],
+                             "Tags": ["space war", "war", "love"]})
+        if p == "/Items/Filters2":
+            return self.out({"AudioLanguages": [{"Name": "German (deu)", "Value": "deu"}, {"Name": "German (ger)", "Value": "ger"}]})
+        if p.startswith(("/UserFavoriteItems/", "/UserPlayedItems/")):
+            Fake.writes.append((self.command, p, q.get("userId")))
+            return self.out({})
+        if p == "/Items" and "parentId" in q:
+            if q.get("Limit") == "0":
+                assert q.get("userId")  # ohne Profil zählt Jellyfin falsch
+                return self.out({"Items": [], "TotalRecordCount": {LIB: 900, LIB_SMALL: 5, LIB_SERIES: 70}[q["parentId"]]})
+            if q.get("searchTerm") not in (None, "film"):
+                return self.out({"Items": [], "TotalRecordCount": 0})
+            assert q["collapseBoxSetItems"] == "false"
+            one = SERIES if q["IncludeItemTypes"] == "Series" else MOVIE
+            return self.out({"Items": [self.item(one)], "TotalRecordCount": 1234})
         if p == "/Items":
             if "ids" in q:
                 return items(q["ids"].split(","))
@@ -124,7 +148,7 @@ class Fake(BaseHTTPRequestHandler):
             return self.out(found or {}, 200 if found else 404)
         self.out({}, 404)
 
-    do_GET = do_POST = do_HEAD = handle_any
+    do_GET = do_POST = do_DELETE = do_HEAD = handle_any
 
 
 @pytest.fixture(scope="module")
@@ -293,3 +317,71 @@ def test_bad_input(client):
     assert client.get("/api/v1/home", params={"profile_id": "f" * 32}).status_code == 404
     assert client.get("/api/v1/items/..%2fUsers", params=P).status_code in (400, 404)
     assert client.get(f"/api/v1/img/{MOVIE}?type=Config").status_code == 422
+
+
+def last(path):
+    return [q for _, p, q, _ in Fake.seen if p == path][-1]
+
+
+def test_browse(client):
+    b = client.get("/api/v1/browse/movies", params=P).json()
+    assert (b["title"], b["all_label"], b["genres"]) == ("Filme", "Alle Filme", ["Drama", "Krimi"])
+    assert [r["id"] for r in b["rows"]][:2] == ["weiterschauen", "neu"]
+    assert all(q["parentId"] == LIB and q["userId"] == USER for _, p, q, _ in Fake.seen
+               if p == "/Items" and q.get("Limit") != "0")  # größte Bibliothek, immer mit Profil
+    g = client.get("/api/v1/browse/movies", params={**P, "genre": "Drama"}).json()
+    assert g["genre"] == "Drama" and "weiterschauen" not in [r["id"] for r in g["rows"]] and last("/Items")["genres"] == "Drama"
+    assert client.get("/api/v1/browse/movies", params={**P, "genre": "Gibt es nicht"}).status_code == 400
+    assert client.get("/api/v1/browse/musik", params=P).status_code == 422
+
+
+def test_next_episode_joins_continue_watching(client):
+    rows = client.get("/api/v1/browse/series", params=P).json()["rows"]
+    assert rows[0]["items"][-1]["subtitle"] == "S1 F2 · Teil 2"
+
+
+def test_library_options(client):
+    o = client.get("/api/v1/library/movies/options", params=P).json()
+    f = {x["id"]: x for x in o["filters"]}
+    assert [x["label"] for x in f["age"]["options"]] == ["FSK 6", "FSK 12"]
+    assert f["age"]["options"][1]["id"] == "FSK-12|DE-12" and f["audio"]["options"][0] == {"id": "deu|ger", "label": "Deutsch"}
+    assert [x["label"] for x in f["year"]["options"]] == ["2024", "2003", "1994", "2020er", "2000er", "90er"]
+    assert [x["label"] for x in f["library"]["options"]] == ["Filme", "Klein"]
+    assert "episode_added" not in [x["id"] for x in o["sorts"]]
+    tags = client.get("/api/v1/library/movies/options/tag", params={**P, "q": "war"}).json()
+    assert [t["id"] for t in tags] == ["war", "space war"]
+
+
+def test_library_page(client):
+    d = client.get("/api/v1/library/movies", params={**P, "sort": "rating", "letter": "M", "start": 60, "f": [
+        "genre:Drama", "genre:Krimi", "year:1990s", "status:unplayed", "age:FSK-12|DE-12", "quality:4k", "audio:deu|ger",
+        f"library:{LIB_SMALL}"]}).json()
+    q = last("/Items")
+    assert (d["total_text"], d["next_start"]) == ("1.234 Filme", 61)
+    assert q["genres"] == "Drama|Krimi" and q["years"].startswith("1990,") and q["years"].endswith("1999")
+    assert (q["filters"], q["is4K"], q["nameStartsWith"], q["parentId"]) == ("IsUnplayed", "true", "M", LIB_SMALL)
+    assert (q["sortBy"], q["sortOrder"], q["officialRatings"]) == ("CommunityRating,SortName", "Descending,Ascending", "FSK-12|DE-12")
+
+
+@pytest.mark.parametrize("bad", [{"f": "x:1"}, {"f": "genre"}, {"f": "year:abc"}, {"f": "library:" + "9" * 32},
+                                 {"sort": "x"}, {"letter": "ab"}, {"sort": "episode_added"}])
+def test_library_rejects_unknown_input(client, bad):
+    assert client.get("/api/v1/library/movies", params={**P, **bad}).status_code == 400
+
+
+def test_random_order_is_stable_while_paging(client):
+    client.get("/api/v1/library/movies", params={**P, "sort": "random"})
+    before = len(Fake.seen)
+    d = client.get("/api/v1/library/movies", params={**P, "sort": "random", "start": 60}).json()
+    assert d["items"] == [] and d["next_start"] is None and len(Fake.seen) == before
+
+
+def test_favorites_and_flags(client):
+    assert [r["title"] for r in client.get("/api/v1/favorites", params=P).json()["rows"]] == ["Filme", "Serien"]
+    r = client.put(f"/api/v1/items/{MOVIE}/favorite", json={"profile_id": USER, "on": True})
+    assert r.json()["favorite_label"] and ("POST", f"/UserFavoriteItems/{MOVIE}", USER) in Fake.writes
+    client.put(f"/api/v1/items/{MOVIE}/played", json={"profile_id": USER, "on": False})
+    assert ("DELETE", f"/UserPlayedItems/{MOVIE}", USER) in Fake.writes
+    Fake.writes = []
+    assert client.put(f"/api/v1/items/{TWIN}/favorite", json={"profile_id": USER, "on": True}).status_code == 404
+    assert Fake.writes == []

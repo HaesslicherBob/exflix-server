@@ -28,11 +28,32 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/series/{id}/episodes` | `season_id`, `profile_id` | `Episodes` |
 | GET `/series/{id}/next` | `profile_id` | `Card` |
 | GET `/search` | `q`, `profile_id` | `ItemList` |
+| PUT `/items/{id}/favorite`, `/items/{id}/played` | `{"profile_id", "on"}` | `Flags` |
+| GET `/browse/{kind}` | `profile_id`, `genre` | `Browse` |
+| GET `/library/{kind}` | `profile_id`, `sort`, `order`, `letter`, `f` (mehrfach), `start`, `limit` | `LibraryPage` |
+| GET `/library/{kind}/options` | `profile_id`, `library_id` | `LibraryOptions` |
+| GET `/library/{kind}/options/{filter}` | `profile_id`, `q`, `library_id` | `Option[]` |
+| GET `/favorites` | `profile_id` | `RowList` |
 | POST `/playback` | `PlaybackRequest` | `Playback` |
 | POST `/progress` | `ProgressRequest` | `ProgressResult` |
 | GET `/status` | | `Status` |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
 | GET `/avatar/{id}`, `/stream/{id}`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
+
+`kind` ist `movies` oder `series`.
+
+### Gesamtansicht
+
+Sortierungen, Filter und Buchstaben liefert `/options`; Clients kennen keine Filter beim Namen.
+Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=genre:Horror&f=year:1980s`.
+
+- `multi`: mehrere Werte erlaubt, sonst ersetzt der neue den alten. Werte eines Filters gelten als „oder“, verschiedene Filter als „und“.
+  Ausnahme „Status“: alle gewählten müssen zutreffen.
+- `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort), es sind tausende.
+- Filter „library“: danach `/options?library_id=` neu laden, weil Genres, Jahre und Freigaben andere sind.
+  Ohne Vorgabe gilt die Bibliothek mit den meisten sichtbaren Titeln.
+- Blättern: `start` = `next_start` der letzten Antwort, bis es leer ist. „Zufällig“ liefert höchstens 300 Titel;
+  eine neue Anfrage mit `start=0` mischt neu.
 
 ## Modelle in Kotlin
 
@@ -45,7 +66,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
     val subtitle: String? = null, val overview: String? = null, val year: Int? = null,
     val meta: List<String> = emptyList(), val genres: List<String> = emptyList(), val images: Images = Images(),
     val runtime_ms: Long? = null, val position_ms: Long = 0, val progress: Float? = null,
-    val progress_text: String? = null, val played: Boolean = false, val play_label: String = "Abspielen")
+    val progress_text: String? = null, val played: Boolean = false, val favorite: Boolean = false, val play_label: String = "Abspielen")
 
 @Serializable data class Row(val id: String, val title: String, val items: List<Card>)
 @Serializable data class Home(val profile_id: String, val generated_at: String, val hero: Card? = null, val rows: List<Row>)
@@ -54,10 +75,23 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 
 // Detail enthält alle Felder von Card und zusätzlich:
 //   tagline: String?, facts: List<String>, cast: List<Person>, seasons: List<Season>,
-//   selected_season_id: String?, play_item_id: String?, play_hint: String?
+//   selected_season_id: String?, play_item_id: String?, play_hint: String?, favorite_label: String, played_label: String
 
 @Serializable data class Episodes(val series_id: String, val season_id: String, val items: List<Card>, val focus_index: Int = 0)
 @Serializable data class ItemList(val items: List<Card>, val message: String? = null)
+
+// Browse enthält alle Felder von Home und zusätzlich:
+//   kind: String, title: String, all_label: String, genre: String?, genres: List<String>, message: String?
+@Serializable data class RowList(val rows: List<Row>, val message: String? = null)
+@Serializable data class Option(val id: String, val label: String)
+@Serializable data class Sort(val id: String, val label: String, val default_order: String /* asc | desc */)
+@Serializable data class Filter(val id: String, val label: String, val multi: Boolean = false,
+    val searchable: Boolean = false, val options: List<Option> = emptyList())
+@Serializable data class LibraryOptions(val kind: String, val title: String, val sorts: List<Sort>,
+    val filters: List<Filter>, val letters: List<String>)
+@Serializable data class LibraryPage(val items: List<Card>, val total: Int, val total_text: String,
+    val start: Int, val next_start: Int? = null, val message: String? = null)
+@Serializable data class Flags(val favorite: Boolean, val favorite_label: String, val played: Boolean, val played_label: String)
 
 @Serializable data class ClientCaps(val containers: List<String>, val video_codecs: List<String>, val audio_codecs: List<String>, val max_bitrate: Int)
 @Serializable data class PlaybackRequest(

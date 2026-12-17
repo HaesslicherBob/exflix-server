@@ -32,7 +32,7 @@ Die Wahl wird auf dem Gerät gemerkt. Beim nächsten Start geht es direkt zu „
 
 ## 2. Start
 
-`GET /home`. Von oben: Menü (Start, Suche, Profil), großer Titel, Zeilen.
+`GET /home`. Von oben: Menü (Start, Filme, Serien, Favoriten, Suche, Profil), großer Titel, Zeilen.
 Erster Fokus: „Abspielen“ im großen Titel (`hero`).
 
 - Liegt der Fokus 400 ms auf einer Karte, übernimmt der große Titel deren Daten. Das Hintergrundbild blendet in 450 ms über.
@@ -46,6 +46,7 @@ Erster Fokus: „Abspielen“ im großen Titel (`hero`).
 Gruppen: Knöpfe, Staffeln, Folgen, Besetzung, Ähnliche Titel. Erster Fokus: `play_label`.
 
 - `play_label` startet `play_item_id`. „Von vorn“ erscheint nur bei `position_ms > 0`.
+- `favorite_label` und `played_label` schalten um; die Antwort (`Flags`) enthält die neuen Beschriftungen. Der Fokus bleibt auf dem Knopf.
 - Serien: `selected_season_id` ist vorgewählt, die Folgenzeile steht auf `focus_index`. OK auf einer Folge startet sie.
 
 ## 4. Suche
@@ -62,3 +63,25 @@ Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, w
 - Knöpfe: Pause, 10 s zurück, 10 s vor, Ton und Untertitel, Version, Nächste Folge. Was es nicht gibt, wird ausgeblendet.
 - „Zurück“ schließt erst ein offenes Menü, sonst den Player. Am Ende startet `next`, sonst geht es zurück.
 - Nach 4 Sekunden Laden erscheint ein Hinweis, dass die Quelle geprüft wird. Bei Fehlern: „Erneut versuchen“ und „Zurück“.
+
+## 6. Filme und Serien
+
+`GET /browse/{kind}`. Aufbau wie „Start“, dazu über den Zeilen eine Leiste: `all_label` (zur Gesamtansicht), „Alle Genres“, dann `genres`.
+
+- OK auf einem Genre lädt dieselbe Seite mit `genre`. Die alte bleibt abgedunkelt stehen, der Fokus danach auf dem Genre.
+- `all_label` übernimmt das gewählte Genre als Filter in die Gesamtansicht.
+- „Weiterschauen“ steht oben, sobald etwas angefangen ist; bei Serien mit der nächsten Folge.
+
+## 7. Gesamtansicht
+
+`GET /library/{kind}/options`, dann `GET /library/{kind}`. Von oben: Menü, Titel mit `total_text`, Knöpfe
+(Sortieren, Filter, Zurücksetzen), Buchstabenleiste, Raster mit sieben Postern (2:3) je Reihe. Erster Fokus: „Sortieren“.
+
+- Nachladen, wenn der Fokus in den letzten drei Reihen steht.
+- Sortieren und Filter öffnen rechts ein Menü (38 Einheiten breit). Filter wirken sofort, das Menü bleibt offen.
+  „Zurück“ geht vom Wert zur Filterliste und von dort zum Raster.
+- Derselbe Buchstabe noch einmal hebt ihn auf. „Zurücksetzen“ erscheint nur, wenn etwas gewählt ist.
+
+## 8. Favoriten
+
+`GET /favorites`. Je Zeile Überschrift und Posterraster, ohne Favoriten der Text aus `message`. Wird bei jedem Öffnen neu geladen.

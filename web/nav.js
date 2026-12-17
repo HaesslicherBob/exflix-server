@@ -27,7 +27,7 @@ export function focusFirst(instant = true) {
 
 function reveal(el, instant) {
   const behavior = instant ? "auto" : "smooth";
-  const track = el.closest(".track, .seasons");
+  const track = el.closest(".track, .seasons, .letters");
   if (track) {
     const pad = parseFloat(getComputedStyle(track).paddingLeft);
     const left = el.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft - pad;

@@ -1,9 +1,12 @@
 import { api, session } from "./api.js";
 import { focus, focusFirst, setBack, setRoot } from "./nav.js";
+import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
-import { button, card, h, meta, person, row, sized, title, toast, waiting } from "./ui.js";
+import { button, card, h, meta, person, poster, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
+const KINDS = { filme: "movies", serien: "series" };
+const PATHS = { home: "#/", movies: "#/filme", series: "#/serien" };
 const screens = document.getElementById("screens");
 const kept = {};                 // Start und Suche bleiben im Speicher, damit „Zurück“ sofort da ist
 const remembered = new Map();    // Adresse -> data-key des letzten Fokus
@@ -57,7 +60,10 @@ async function render() {
     if (page === "titel" && id) return await showDetail(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
     if (page === "suche") return showSearch();
-    return await showHome(fresh);
+    if (page === "favoriten") return await showFavorites(fresh);
+    const kind = KINDS[page];
+    if (kind && id === "alle") return await showLibrary(kind, shared, fresh);
+    return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
   } catch (e) {
     if (!fresh()) return;
     mount("error", message(e.message, [button("Erneut versuchen", render), button("Zur Startseite", () => go("#/", true))]));
@@ -85,9 +91,10 @@ function choose(p) {
 
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, "Kino"),
-  button("Start", () => go("#/"), { "data-home": true, "aria-pressed": String(active === "home") }),
-  button("Suche", () => go("#/suche"), { "aria-pressed": String(active === "search") }),
-  button(session.profile.name, () => go("#/profil"), { "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
+  [["home", "Start", "#/"], ["movies", "Filme", "#/filme"], ["series", "Serien", "#/serien"], ["favorites", "Favoriten", "#/favoriten"],
+    ["search", "Suche", "#/suche"]].map(([id, text, hash]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    { "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
+  button(session.profile.name, () => go("#/profil"), { "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
 const open = (c) => go(`#/titel/${c.id}`);
 const play = (id, restart) => go(`#/spielen/${id}${restart ? "?neu" : ""}`);
 
@@ -111,30 +118,50 @@ function backdrop() {
   return el;
 }
 
-// ---- Start ------------------------------------------------------------------
-async function showHome(fresh) {
-  if (kept.home) {
-    mount("home", kept.home);
+// ---- Start, Filme, Serien ---------------------------------------------------
+async function showStart(kind, genre, fresh) {
+  const slot = kind || "home";
+  const load = () => (kind ? api.browse(kind, genre) : api.home());
+  if (kept[slot] && kept[slot].genre === genre) {
+    const el = kept[slot];
+    mount(slot, el);
     refocus();
-    return refreshHome();
+    load().then((d) => { if (kept[slot] === el) el.update(d); }).catch(() => {}); // alte Zeilen bleiben stehen
+    return;
   }
-  mount("loading", h("section", { class: "screen" }, waiting("Startseite wird geladen …")));
+  const inPlace = current?.name === slot; // Genre gewechselt: alte Seite bleibt bis zum Laden sichtbar
+  if (inPlace) current.el.classList.add("busy");
+  else mount("loading", h("section", { class: "screen" }, waiting("Wird geladen …")));
   let data;
   while (!data) {
-    try { data = await api.home(); } catch (e) {
-      if (e.status !== 503) throw e;
+    try { data = await load(); } catch (e) {
+      if (e.status !== 503) { if (inPlace) current?.el.classList.remove("busy"); throw e; }
       if (!fresh()) return;
       mount("loading", h("section", { class: "screen" }, waiting(`${e.message} …`)));
       await new Promise((r) => setTimeout(r, 4000));
     }
     if (!fresh()) return;
   }
-  kept.home = buildHome(data);
-  mount("home", kept.home);
-  refocus();
+  const old = kept[slot];
+  const el = buildStart(slot, data);
+  el.genre = genre;
+  kept[slot] = el;
+  mount(slot, el);
+  old?.remove();
+  const chip = inPlace && el.querySelector('.chips [aria-pressed="true"]');
+  chip ? focus(chip, true) : refocus();
 }
 
-function buildHome(data) {
+function chips(slot, data) {
+  const pick = (genre) => go(PATHS[slot] + (genre ? "?genre=" + encodeURIComponent(genre) : ""), true);
+  const all = PATHS[slot] + "/alle" + (data.genre ? "?genre=" + encodeURIComponent(data.genre) : "");
+  return h("div", { class: "seasons chips", "data-nav": "x", "data-block": true },
+    button(data.all_label, () => go(all), { class: "btn primary", "data-key": "all" }),
+    button("Alle Genres", () => pick(null), { "aria-pressed": String(!data.genre), "data-key": "genre-" }),
+    data.genres.map((g) => button(g, () => pick(g), { "aria-pressed": String(g === data.genre), "data-key": "genre-" + g })));
+}
+
+function buildStart(slot, data) {
   const bg = backdrop(), hero = h("div", { class: "hero" }), rows = h("div", { class: "rows scroll", "data-align": "start" });
   let shown = null, timer;
   const setHero = (c) => {
@@ -149,12 +176,12 @@ function buildHome(data) {
   };
   const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
   const fill = (d) => {
-    rows.replaceChildren(...d.rows.map((r) => row(r.title, r.items.map((c) =>
+    rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message ? [h("h2", { class: "note" }, d.message)] : []), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
       card(c, { onclick: () => open(c), onfocus: () => follow(c) })))), h("div", { class: "end" }));
   };
   setHero(data.hero);
   fill(data);
-  const el = h("section", { class: "screen" }, bg, navBar("home"), hero, rows);
+  const el = h("section", { class: "screen" }, bg, navBar(slot), hero, rows);
   el.stamp = signature(data);
   el.update = (d) => { // nur neu zeichnen, wenn sich etwas geändert hat
     if (signature(d) === el.stamp) return;
@@ -169,9 +196,17 @@ function buildHome(data) {
   return el;
 }
 const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played])]));
-async function refreshHome() {
-  const el = kept.home;
-  try { const d = await api.home(); if (kept.home === el) el.update(d); } catch { /* alte Zeilen bleiben stehen */ }
+
+// ---- Favoriten --------------------------------------------------------------
+async function showFavorites(fresh) {
+  if (current?.name !== "favorites") mount("loading", h("section", { class: "screen" }, waiting("")));
+  const d = await api.favorites();
+  if (!fresh()) return;
+  const el = h("section", { class: "screen favorites scroll" }, navBar("favorites"), h("div", { class: "head" }, h("h1", {}, "Favoriten")),
+    d.message && h("p", { class: "note" }, d.message),
+    d.rows.map((r) => [h("h2", { class: "note" }, r.title), h("div", { class: "grid posters", "data-nav": "grid" }, r.items.map((c) => poster(c, () => open(c))))]).flat());
+  mount("favorites", el);
+  refocus();
 }
 
 // ---- Detail -----------------------------------------------------------------
@@ -184,7 +219,7 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { "data-key": "restart" }),
-    button("Zurück", back, { "data-key": "back" }));
+    toggle(d, "favorite"), toggle(d, "played"), button("Zurück", back, { "data-key": "back" }));
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
       h("p", { class: "clamp", style: { marginTop: ".8rem" } }, d.overview || "Keine Beschreibung vorhanden."),
@@ -221,6 +256,17 @@ async function showDetail(id, fresh) {
   }).catch(() => {});
 }
 
+function toggle(d, flag) {
+  const b = button(d[flag + "_label"], async () => {
+    try {
+      const now = await api.flag(d.id, flag, !d[flag]);
+      Object.assign(d, now);
+      b.closest(".buttons").querySelectorAll("[data-flag]").forEach((x) => { x.textContent = d[x.dataset.flag + "_label"]; });
+    } catch (e) { toast(e.message); }
+  }, { "data-key": flag, "data-flag": flag });
+  return b;
+}
+
 // ---- Suche ------------------------------------------------------------------
 function showSearch() {
   if (!kept.search) {
@@ -251,6 +297,8 @@ function showPlayer(id) {
   mount("player", player.screen, () => player.close());
   player.open();
 }
+
+const shared = { go, open, mount, navBar, refocus, kept, PATHS, current: () => current };
 
 // ---- Los --------------------------------------------------------------------
 try { session.profile = JSON.parse(localStorage.getItem("kino.profil")); } catch { /* Profilauswahl zeigen */ }

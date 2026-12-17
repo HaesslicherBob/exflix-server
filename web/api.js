@@ -13,8 +13,8 @@ async function call(path, options) {
   }
   return data;
 }
-const post = (path, body, keepalive = false) =>
-  call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive });
+const post = (path, body, keepalive = false, method = "POST") =>
+  call(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive });
 
 export const session = { profile: null };
 const pid = () => "profile_id=" + session.profile.id;
@@ -26,6 +26,13 @@ export const api = {
   similar: (id) => call(`/items/${id}/similar?${pid()}`),
   episodes: (id, season) => call(`/series/${id}/episodes?season_id=${season}&${pid()}`),
   search: (q) => call(`/search?q=${encodeURIComponent(q)}&${pid()}`),
+  browse: (kind, genre) => call(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
+  favorites: () => call(`/favorites?${pid()}`),
+  options: (kind, library) => call(`/library/${kind}/options?${pid()}${library ? "&library_id=" + library : ""}`),
+  findOptions: (kind, filter, q, library) =>
+    call(`/library/${kind}/options/${filter}?${pid()}&q=${encodeURIComponent(q)}${library ? "&library_id=" + library : ""}`),
+  library: (kind, query) => call(`/library/${kind}?${pid()}&${query}`),
+  flag: (id, flag, on) => post(`/items/${id}/${flag}`, { profile_id: session.profile.id, on }, false, "PUT"),
   playback: (body) => post("/playback", { profile_id: session.profile.id, ...body }),
   progress: (body, last) => post("/progress", { profile_id: session.profile.id, ...body }, last),
 };

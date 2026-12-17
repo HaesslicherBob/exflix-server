@@ -10,6 +10,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+Kind = Literal["movies", "series"]
+
+
 class Profile(BaseModel):
     id: str
     name: str
@@ -40,6 +43,7 @@ class Card(BaseModel):
     progress: float | None = Field(None, description="0–1, nur bei angefangenen Titeln")
     progress_text: str | None = Field(None, description='z. B. "Noch 43 Min."')
     played: bool = False
+    favorite: bool = False
     play_label: str = "Abspielen"
 
 
@@ -54,6 +58,65 @@ class Home(BaseModel):
     generated_at: str
     hero: Card | None = None
     rows: list[Row]
+
+
+class Browse(Home):
+    """Themenseite „Filme“ oder „Serien“, auf Wunsch für ein Genre."""
+    kind: Kind
+    title: str
+    all_label: str = Field(description='Beschriftung zur Gesamtansicht, z. B. "Alle Filme"')
+    genre: str | None = None
+    genres: list[str]
+    message: str | None = None
+
+
+class RowList(BaseModel):
+    rows: list[Row]
+    message: str | None = Field(None, description="Hinweis, falls es keine Zeilen gibt")
+
+
+class Option(BaseModel):
+    id: str
+    label: str
+
+
+class Sort(Option):
+    default_order: Literal["asc", "desc"]
+
+
+class Filter(Option):
+    multi: bool = Field(False, description="Mehrere Werte zugleich möglich")
+    searchable: bool = Field(False, description="Werte über /library/{kind}/options/{filter} suchen")
+    options: list[Option] = Field(default_factory=list)
+
+
+class LibraryOptions(BaseModel):
+    kind: Kind
+    title: str
+    sorts: list[Sort]
+    filters: list[Filter]
+    letters: list[str]
+
+
+class LibraryPage(BaseModel):
+    items: list[Card]
+    total: int
+    total_text: str = Field(description='z. B. "5.648 Filme"')
+    start: int
+    next_start: int | None = Field(None, description="Beginn der nächsten Seite; leer = Ende")
+    message: str | None = None
+
+
+class FlagRequest(BaseModel):
+    profile_id: str
+    on: bool
+
+
+class Flags(BaseModel):
+    favorite: bool
+    favorite_label: str = Field(description="Beschriftung des Knopfs zum Umschalten")
+    played: bool
+    played_label: str
 
 
 class Person(BaseModel):
@@ -76,6 +139,8 @@ class Detail(Card):
     seasons: list[Season] = Field(default_factory=list)
     selected_season_id: str | None = None
     play_item_id: str | None = Field(None, description="Was „Abspielen“ startet (bei Serien die nächste Folge)")
+    favorite_label: str = ""
+    played_label: str = ""
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
 
 

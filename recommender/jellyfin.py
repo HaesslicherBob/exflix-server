@@ -43,14 +43,14 @@ class Jellyfin:
 
     def auth_header(self, device_id: str = "kino-backend") -> str:
         return (f'MediaBrowser Client="Kino", Device="Kino", DeviceId="{device_id}", '
-                f'Version="0.2.0", Token="{self.token}"')
+                f'Version="0.3.0", Token="{self.token}"')
 
     def call(self, method: str, path: str, body: Any = None,
              device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:
         url = self.base + path
         clean = {k: v for k, v in params.items() if v is not None}
         if clean:
-            url += "?" + urllib.parse.urlencode(clean)
+            url += "?" + urllib.parse.urlencode(clean, doseq=True)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Authorization", self.auth_header(device_id))
@@ -86,9 +86,17 @@ class Jellyfin:
                 out[norm_id(it["Id"])] = it
         return out
 
-    def resume(self, user_id: str, limit: int = 30) -> list[dict]:
-        return self._items("/UserItems/Resume", userId=user_id, limit=limit,
+    def query(self, **params: Any) -> tuple[list[dict], int]:
+        """Titelliste mit Gesamtzahl. Ohne collapseBoxSetItems kämen Sammlungen statt ihrer Filme."""
+        data = self.get("/Items", Recursive="true", collapseBoxSetItems="false", Fields=FIELDS, **params) or {}
+        return data.get("Items") or [], data.get("TotalRecordCount") or 0
+
+    def resume(self, user_id: str, types: str, limit: int = 30) -> list[dict]:
+        return self._items("/UserItems/Resume", userId=user_id, limit=limit, includeItemTypes=types.split(","),
                            mediaTypes="Video", fields=FIELDS)
+
+    def next_up_all(self, user_id: str, limit: int = 30) -> list[dict]:
+        return self._items("/Shows/NextUp", userId=user_id, limit=limit, enableResumable="false", fields=FIELDS)
 
     def recently_played(self, user_id: str, limit: int = 100) -> list[dict]:
         return self._items("/Items", userId=user_id, Filters="IsPlayed", SortBy="DatePlayed",
@@ -108,15 +116,6 @@ class Jellyfin:
                             SortOrder="Descending", Limit=limit, EnableTotalRecordCount="false",
                             EnableUserData="false", EnableImages="false", tags="|".join(tags) if tags else None)
         return [norm_id(i["Id"]) for i in items]
-
-    def favorites(self, user_id: str, limit: int = 30) -> list[dict]:
-        return self._items("/Items", userId=user_id, Filters="IsFavorite", Recursive="true",
-                           IncludeItemTypes="Movie,Series", SortBy="DateCreated",
-                           SortOrder="Descending", Limit=limit, Fields=FIELDS)
-
-    def search(self, user_id: str, query: str, limit: int = 60) -> list[dict]:
-        return self._items("/Items", userId=user_id, searchTerm=query, Recursive="true",
-                           IncludeItemTypes="Movie,Series", Limit=limit, Fields=FIELDS)
 
     def similar(self, user_id: str, item_id: str, limit: int = 24) -> list[dict]:
         return self._items(f"/Items/{item_id}/Similar", userId=user_id, limit=limit, fields=FIELDS)
@@ -155,6 +154,10 @@ class Jellyfin:
 
     def user_data(self, user_id: str, item_id: str) -> dict:
         return self.get(f"/UserItems/{item_id}/UserData", userId=user_id) or {}
+
+    def set_flag(self, user_id: str, item_id: str, flag: str, on: bool) -> None:
+        path = {"favorite": "UserFavoriteItems", "played": "UserPlayedItems"}[flag]
+        self.call("POST" if on else "DELETE", f"/{path}/{item_id}", userId=user_id)
 
     def save_user_data(self, user_id: str, item_id: str, data: dict) -> None:
         self.call("POST", f"/UserItems/{item_id}/UserData", body=data, userId=user_id)

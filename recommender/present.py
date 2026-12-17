@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from .jellyfin import norm_id
-from .models import Card, Detail, Images, Person, Profile, Season
+from .models import Card, Detail, Flags, Images, Person, Profile, Season
 
 TICKS_PER_MS = 10_000
 COLORS = ["#c8322b", "#2f6fb3", "#2e8b57", "#c77d1e", "#7d4bb0", "#16859a"]
@@ -101,8 +101,13 @@ def card(it: dict, in_season: bool = False) -> Card:
         overview=(it.get("Overview") or "").strip() or None, year=year, meta=meta,
         genres=it.get("Genres") or [], images=images(it), runtime_ms=runtime,
         position_ms=position, progress=progress, progress_text=progress_text,
-        played=bool(ud.get("Played")), play_label="Fortsetzen" if position else "Abspielen",
+        played=bool(ud.get("Played")), favorite=bool(ud.get("IsFavorite")), play_label="Fortsetzen" if position else "Abspielen",
     )
+
+
+def flags(favorite: bool, played: bool) -> Flags:
+    return Flags(favorite=favorite, favorite_label="Aus Favoriten entfernen" if favorite else "Zu Favoriten",
+                 played=played, played_label="Als ungesehen markieren" if played else "Als gesehen markieren")
 
 
 def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
@@ -120,7 +125,8 @@ def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
         facts.append(f"Originaltitel: {it['OriginalTitle']}")
 
     data = base.model_dump()
-    out = Detail(**data, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast)
+    labels = flags(base.favorite, base.played)
+    out = Detail(**data, favorite_label=labels.favorite_label, played_label=labels.played_label, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast)
     if base.type != "series":
         out.play_item_id = base.id
         return out

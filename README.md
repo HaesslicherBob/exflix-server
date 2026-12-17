@@ -16,6 +16,7 @@ recommender/
   present.py      Jellyfin-Daten -> anzeigefertige Karten und Texte
   recommender.py  Welche Titel in welche Zeile kommen
   service.py      Startseiten im Speicher, Erneuerung alle 10 Minuten
+  library.py      Filme und Serien: Genres, Gesamtansicht mit Filtern, Suche, Favoriten
   playback.py     Wiedergabe aushandeln, Fortschritt speichern
   media.py        Bilder, Videos, HLS und Untertitel durchreichen (ohne API-Key)
   jellyfin.py     Jellyfin-Client        tmdb.py   Trends und Empfehlungen
@@ -33,6 +34,8 @@ scripts/          dev.sh (lokal starten), rebuild_index.sh (nächtlicher Index, 
 - **Fortschritt:** wird in die Nutzerdaten geschrieben (`/UserItems/{id}/UserData`), weil Jellyfin
   Sitzungen mit API-Key keinem Benutzer zuordnet.
 - **Versionen:** Wiedergabe fragt immer genau eine Version an. Ohne Vorgabe prüft Jellyfin alle, das dauert über eine Minute.
+- **Bibliotheken:** werden immer einzeln und mit Profil abgefragt (`parentId` + `userId`). Sonst fehlen Titel aus
+  Bibliotheken, die Jellyfin gerade nicht als Ansicht anbietet. Gezeigt wird die größte, andere über den Filter „Bibliothek“.
 - **Teure Abfragen:** Die ganze Bibliothek zu sortieren dauert 12 bis 18 Sekunden. Deshalb gibt es eine
   solche Abfrage pro Erneuerung für alle Profile zusammen.
 

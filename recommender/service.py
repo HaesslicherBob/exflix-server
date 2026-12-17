@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import logging
-import random
 import threading
 import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from .jellyfin import Jellyfin, norm_id
-from .models import Card, Home, Row
+from .library import Library, distinct, mark_cards, pick_hero
+from .models import Home, Row
 from .present import card
 from .recommender import Recommender, RowPlan
 
@@ -22,15 +22,6 @@ def unrestricted(user: dict) -> bool:
         p.get(k) for k in ("AllowedTags", "BlockedTags", "BlockUnratedItems"))
 
 
-def distinct(items: list[dict]) -> list[dict]:
-    """Jeder Titel nur einmal, auch wenn er in zwei Bibliotheken liegt."""
-    out: dict[tuple, dict] = {}
-    for it in items:
-        tmdb = (it.get("ProviderIds") or {}).get("Tmdb")
-        out.setdefault((it.get("Type"), tmdb) if tmdb else ("id", it["Id"]), it)
-    return list(out.values())
-
-
 log = logging.getLogger("uvicorn.error")
 
 
@@ -39,8 +30,8 @@ def _now() -> str:
 
 
 class Service:
-    def __init__(self, jf: Jellyfin, rec: Recommender, refresh_interval: int = 600):
-        self.jf, self.rec, self.refresh_interval = jf, rec, refresh_interval
+    def __init__(self, jf: Jellyfin, rec: Recommender, library: Library, refresh_interval: int = 600):
+        self.jf, self.rec, self.library, self.refresh_interval = jf, rec, library, refresh_interval
         self.homes: dict[str, Home] = {}
         self.raw: dict[str, dict[str, dict]] = {}
         self.known_users: set[str] = set()
@@ -67,18 +58,8 @@ class Service:
             if len(items) >= p.min_items:
                 rows.append(Row(id=p.id, title=p.title, items=items))
         with self._lock:
-            self.homes[uid] = Home(profile_id=uid, generated_at=_now(), hero=self._hero(uid, rows), rows=rows)
+            self.homes[uid] = Home(profile_id=uid, generated_at=_now(), hero=pick_hero(uid, rows, HERO_ROWS), rows=rows)
             self.raw[uid] = raw
-
-    @staticmethod
-    def _hero(uid: str, rows: list[Row]) -> Card | None:
-        """Titel des Tages: wechselt täglich und braucht Hintergrundbild und Beschreibung."""
-        by_id = {r.id: r.items for r in rows}
-        for row_id in HERO_ROWS:
-            good = [c for c in by_id.get(row_id, []) if c.images.backdrop and c.overview]
-            if good:
-                return random.Random(f"{uid}{date.today()}").choice(good[:10])
-        return rows[0].items[0] if rows else None
 
     def refresh_all(self) -> None:
         started = time.monotonic()
@@ -93,18 +74,31 @@ class Service:
         self.last_refresh, self.last_error = _now(), None
         log.info("Startseiten erneuert in %.1f s", time.monotonic() - started)
 
-    def refresh_resume(self, uid: str) -> None:
-        """Nur „Weiterschauen“ erneuern, direkt nach dem Ende einer Wiedergabe."""
-        items = self.jf.resume(uid)
+    def refresh_personal(self, uid: str) -> None:
+        """„Weiterschauen“ und „Favoriten“ erneuern, nach Wiedergabe oder Markieren."""
+        fresh = {
+            "weiterschauen": ("Weiterschauen", self.library.continue_watching(uid)),
+            "favoriten": ("Deine Favoriten", self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")),
+        }
         with self._lock:
             home = self.homes.get(uid)
             if not home:
                 return
-            rows = [r for r in home.rows if r.id != "weiterschauen"]
-            if items:
-                rows.insert(0, Row(id="weiterschauen", title="Weiterschauen", items=[card(i) for i in items]))
+            rows = [r for r in home.rows if r.id not in fresh]
+            made = {k: Row(id=k, title=t, items=[card(i) for i in items[:ROW_LENGTH]]) for k, (t, items) in fresh.items() if items}
+            if "weiterschauen" in made:
+                rows.insert(0, made["weiterschauen"])
+            if "favoriten" in made:
+                rows.append(made["favoriten"])
             self.homes[uid] = home.model_copy(update={"rows": rows})
-            self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for i in items}}
+            self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for _, items in fresh.values() for i in items}}
+
+    def mark(self, uid: str, item_id: str, **flags: bool) -> None:
+        """Gemerkte Karten sofort anpassen, ohne alles neu zu laden."""
+        self.library.mark(uid, item_id, flags)
+        with self._lock:
+            if uid in self.homes:
+                mark_cards(self.homes[uid].rows, item_id, flags)
 
     # ---- Abruf -------------------------------------------------------------
 

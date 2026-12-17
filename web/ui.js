@@ -40,6 +40,14 @@ export function card(c, { onclick, onfocus, long = false } = {}) {
     h("span", { class: "name" }, c.title), sub != null && h("span", { class: "sub" }, sub));
 }
 
+export function poster(c, onclick) {
+  const pic = picture(c.images.poster || c.images.card, 300, c.title);
+  if (c.progress != null) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
+  if (c.played) pic.append(h("span", { class: "seen" }, "Gesehen"));
+  return h("button", { type: "button", class: "card poster", "data-key": c.id, onclick }, pic,
+    h("span", { class: "name" }, c.title), h("span", { class: "sub" }, c.meta.join(" · ")));
+}
+
 export function row(title, cards, cls = "") {
   return h("section", { class: `row ${cls}`, "data-block": true }, title && h("h2", {}, title),
     h("div", { class: "track", "data-nav": "x" }, cards));

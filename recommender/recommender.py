@@ -14,6 +14,7 @@ from datetime import date
 
 from .index import Index, split_genres
 from .jellyfin import Jellyfin, norm_id
+from .library import Library
 from .present import clean_name
 from .tmdb import Tmdb
 
@@ -35,8 +36,8 @@ class RowPlan:
 
 
 class Recommender:
-    def __init__(self, jf: Jellyfin, index: Index, tmdb: Tmdb):
-        self.jf, self.index, self.tmdb = jf, index, tmdb
+    def __init__(self, jf: Jellyfin, index: Index, tmdb: Tmdb, library: Library):
+        self.jf, self.index, self.tmdb, self.library = jf, index, tmdb, library
 
     # ---- Zeilen, die für alle Profile gleich sind --------------------------
 
@@ -101,13 +102,13 @@ class Recommender:
         watched = list(dict.fromkeys(t for t in map(self._title_id, recent) if t))
         seed = f"{user_id}{date.today().isoformat()}"
         rows = [
-            RowPlan.of("weiterschauen", "Weiterschauen", self.jf.resume(user_id)),
+            RowPlan.of("weiterschauen", "Weiterschauen", self.library.continue_watching(user_id)),
             self.fuer_dich(watched, seed),
             shared["trending"],
             shared["neu"],
             *self.weil_du_gesehen(watched),
             shared["beliebt"],
-            RowPlan.of("favoriten", "Deine Favoriten", self.jf.favorites(user_id)),
+            RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series")),
             *self.genre_rows(seed, set(watched)),
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),
         ]

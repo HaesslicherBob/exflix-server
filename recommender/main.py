@@ -5,6 +5,7 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -13,11 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, config, models as m
 from .index import Index, split_genres
 from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .library import BadFilter, Library, distinct
 from .media import build_router, item_id
 from .playback import open_playback, save_progress
-from .present import card, clean_name, detail, episode_label, profile
+from .present import card, clean_name, detail, episode_label, flags, profile
 from .recommender import Recommender
-from .service import Service, distinct
+from .service import Service
 from .tmdb import Tmdb
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -36,7 +38,8 @@ class WebFiles(StaticFiles):
 
 
 def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 600) -> FastAPI:
-    svc = Service(jf, Recommender(jf, index, tmdb), refresh_interval)
+    library = Library(jf)
+    svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
     media, client = build_router(jf)
 
     @asynccontextmanager
@@ -56,6 +59,10 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         if e.status == 415:
             return JSONResponse({"detail": "Dieser Titel kann nicht abgespielt werden"}, 415)
         return JSONResponse({"detail": str(e)}, 502)
+
+    @app.exception_handler(BadFilter)
+    async def bad_filter(_: Request, e: BadFilter) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, 400)
 
     def user_id(value: str) -> str:
         uid = item_id(value)
@@ -126,7 +133,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         uid, q = user_id(profile_id), q.strip()
         if len(q) < 2:
             return m.ItemList(items=[], message="Gib mindestens zwei Zeichen ein.")
-        items = unique_cards(jf.search(uid, q))
+        items = [card(i) for i in library.search(uid, q)]
         return m.ItemList(items=items, message=None if items else f"Keine Treffer für „{q}“.")
 
     @v1.post("/playback", tags=["Wiedergabe"])
@@ -138,18 +145,69 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
     @v1.post("/progress", tags=["Wiedergabe"])
     def progress(body: m.ProgressRequest) -> m.ProgressResult:
-        item_id(body.item_id)
-        uid = user_id(body.profile_id)
+        iid, uid = item_id(body.item_id), user_id(body.profile_id)
         result = save_progress(jf, body)
         if body.event == "stop" and result.saved:
-            threading.Thread(target=_refresh_resume, args=(uid,), daemon=True).start()
+            if result.played:
+                svc.mark(uid, iid, played=True)
+            refresh_later(uid)
         return result
 
-    def _refresh_resume(uid: str) -> None:
-        try:
-            svc.refresh_resume(uid)
-        except JellyfinError as e:
-            log.warning("Weiterschauen nicht erneuert: %s", e)
+    def refresh_later(uid: str) -> None:
+        def run() -> None:
+            try:
+                svc.refresh_personal(uid)
+            except JellyfinError as e:
+                log.warning("Persönliche Zeilen nicht erneuert: %s", e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def set_flag(id: str, body: m.FlagRequest, flag: str) -> m.Flags:
+        iid, uid = item_id(id), user_id(body.profile_id)
+        jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
+        jf.set_flag(uid, iid, flag, body.on)
+        now = card(jf.item(uid, iid))
+        svc.mark(uid, iid, favorite=now.favorite, played=now.played)
+        refresh_later(uid)
+        return flags(now.favorite, now.played)
+
+    @v1.put("/items/{id}/favorite", tags=["Titel"])
+    def favorite(id: str, body: m.FlagRequest) -> m.Flags:
+        return set_flag(id, body, "favorite")
+
+    @v1.put("/items/{id}/played", tags=["Titel"])
+    def played(id: str, body: m.FlagRequest) -> m.Flags:
+        return set_flag(id, body, "played")
+
+    # ---- Filme und Serien --------------------------------------------------
+
+    @v1.get("/browse/{kind}", tags=["Filme und Serien"])
+    def browse(kind: m.Kind, profile_id: str, genre: str | None = None) -> m.Browse:
+        return library.browse(user_id(profile_id), kind, genre or None)
+
+    @v1.get("/library/{kind}/options", tags=["Filme und Serien"])
+    def library_options(kind: m.Kind, profile_id: str, library_id: str | None = None) -> m.LibraryOptions:
+        return library.options(user_id(profile_id), kind, item_id(library_id) if library_id else None)
+
+    @v1.get("/library/{kind}/options/{filter_id}", tags=["Filme und Serien"])
+    def library_find(kind: m.Kind, filter_id: str, profile_id: str, q: str = Query("", max_length=100),
+                     library_id: str | None = None) -> list[m.Option]:
+        return library.find_options(user_id(profile_id), kind, filter_id, q.strip(),
+                                    item_id(library_id) if library_id else None)
+
+    @v1.get("/library/{kind}", tags=["Filme und Serien"])
+    def library_page(kind: m.Kind, profile_id: str, sort: str = "name", order: Literal["asc", "desc"] | None = None,
+                     letter: str | None = None, f: list[str] = Query([], description='z. B. "genre:Horror", mehrfach'),
+                     start: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200)) -> m.LibraryPage:
+        return library.page(user_id(profile_id), kind, sort, order, letter or None, f, start, limit)
+
+    @v1.get("/favorites", tags=["Filme und Serien"])
+    def favorites(profile_id: str) -> m.RowList:
+        uid = user_id(profile_id)
+        rows = [m.Row(id=kind, title=title, items=[card(i) for i in library.favorites(uid, kind)])
+                for kind, title in (("movies", "Filme"), ("series", "Serien"))]
+        rows = [r for r in rows if r.items]
+        return m.RowList(rows=rows, message=None if rows else
+                         "Noch keine Favoriten. Wähle bei einem Film oder einer Serie „Zu Favoriten“.")
 
     app.include_router(v1)
     app.include_router(media)
