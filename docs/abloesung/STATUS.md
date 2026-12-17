@@ -2,7 +2,7 @@
 | Nr | Aufgabe | Stand |
 |---|---|---|
 | T00 | Medienlotse in Git | erledigt 2026-12-18: private Repo HaesslicherBob/medienlotse, 52 Tests grün, keine Zugangsdaten gefunden |
-| T01 | Messung Jellyfin-Nutzung (nur lesen) | offen |
+| T01 | Messung Jellyfin-Nutzung (nur lesen) | Teilergebnis 2026-12-18 (siehe Aufgabenblatt): 254 Starts, 35 DirectStream/19 Remux/11 Transcode in 3 Tagen; Ursache der Transcodes und Dolby Vision offen |
 | T02 | Entwurf Katalog-Schnittstelle | offen |
 | T03 | Nutzerdaten eigene Tabelle | offen |
 | T04 | Katalogsync aus Medienlotse | offen |
