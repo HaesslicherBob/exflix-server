@@ -40,7 +40,7 @@ class Recommender:
 
     # ---- Zeilen, die für alle Profile gleich sind --------------------------
 
-    def shared(self, recents: dict[str, list[dict]]) -> dict[str, RowPlan]:
+    def shared(self, recents: dict[str, list[dict]], open_user: str | None) -> dict[str, RowPlan]:
         plays: Counter = Counter()
         for items in recents.values():
             for it in items:
@@ -51,7 +51,7 @@ class Recommender:
         if len(popular) < 10:  # dünne Historie: mit weltweit beliebten Titeln auffüllen
             popular += self.index.by_tmdb_refs(self.tmdb.popular())
         return {
-            "neu": RowPlan("neu", "Neu hinzugefügt", self.jf.newest_ids(CANDIDATES)),
+            "neu": RowPlan("neu", "Neu hinzugefügt", self.jf.newest_ids(open_user, CANDIDATES)),
             "trending": RowPlan("trending", "Trending diese Woche",
                                 self.index.by_tmdb_refs(self.tmdb.trending())),
             "beliebt": RowPlan("beliebt", "Beliebt bei uns", popular),
@@ -113,7 +113,7 @@ class Recommender:
         ]
         if allowed_tags:  # Kinderprofil mit Freigabe per Tag: sonst bliebe die Startseite fast leer
             rows.insert(1, RowPlan("freigegeben", "Für dich freigegeben",
-                                   self.jf.newest_ids(CANDIDATES, allowed_tags)))
+                                   self.jf.newest_ids(None, CANDIDATES, allowed_tags)))
         return [r for r in rows if r.ids]
 
     def recents(self, user_ids: list[str]) -> dict[str, list[dict]]:

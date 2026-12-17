@@ -16,6 +16,12 @@ HERO_ROWS = ("trending", "fuer_dich", "neu", "entdecken")
 ROW_LENGTH = 30
 
 
+def unrestricted(user: dict) -> bool:
+    p = user.get("Policy") or {}
+    return p.get("EnableAllFolders", True) and p.get("MaxParentalRating") is None and not any(
+        p.get(k) for k in ("AllowedTags", "BlockedTags", "BlockUnratedItems"))
+
+
 def distinct(items: list[dict]) -> list[dict]:
     """Jeder Titel nur einmal, auch wenn er in zwei Bibliotheken liegt."""
     out: dict[tuple, dict] = {}
@@ -81,7 +87,7 @@ class Service:
         tags = {norm_id(u["Id"]): (u.get("Policy") or {}).get("AllowedTags") for u in accounts}
         self.known_users = set(users)
         recents = self.rec.recents(users)
-        shared = self.rec.shared(recents)
+        shared = self.rec.shared(recents, next((norm_id(u["Id"]) for u in accounts if unrestricted(u)), None))
         for uid in users:
             self._build(uid, self.rec.plan(uid, recents[uid], shared, tags[uid]))
         self.last_refresh, self.last_error = _now(), None

@@ -95,13 +95,16 @@ class Jellyfin:
                            SortOrder="Descending", Limit=limit, Recursive="true",
                            IncludeItemTypes="Movie,Series,Episode", Fields=FIELDS)
 
-    def newest_ids(self, limit: int, tags: list[str] | None = None) -> list[str]:
-        """Neueste Filme und Serien (auf Wunsch nur mit bestimmten Tags), ohne Profil.
+    def newest_ids(self, user_id: str | None, limit: int, tags: list[str] | None = None) -> list[str]:
+        """Neueste Filme und Serien (auf Wunsch nur mit bestimmten Tags).
+
+        `user_id`: ein Profil ohne Einschränkungen. Ganz ohne Profil liefert Jellyfin auch
+        ausgeblendete Zweitversionen, die später kein Profil sehen kann.
 
         Das Sortieren der ganzen Bibliothek ist teuer. Deshalb eine Abfrage für alle;
         was ein Profil sehen darf, klärt danach items_by_ids().
         """
-        items = self._items("/Items", Recursive="true", IncludeItemTypes="Movie,Series", SortBy="DateCreated",
+        items = self._items("/Items", userId=user_id, Recursive="true", IncludeItemTypes="Movie,Series", SortBy="DateCreated",
                             SortOrder="Descending", Limit=limit, EnableTotalRecordCount="false",
                             EnableUserData="false", EnableImages="false", tags="|".join(tags) if tags else None)
         return [norm_id(i["Id"]) for i in items]
