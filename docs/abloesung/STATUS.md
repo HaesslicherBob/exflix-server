@@ -1,0 +1,20 @@
+# Status (eine Zeile je Aufgabe aktualisieren)
+| Nr | Aufgabe | Stand |
+|---|---|---|
+| T00 | Medienlotse in Git | offen |
+| T01 | Messung Jellyfin-Nutzung (nur lesen) | offen |
+| T02 | Entwurf Katalog-Schnittstelle | offen |
+| T03 | Nutzerdaten eigene Tabelle | offen |
+| T04 | Katalogsync aus Medienlotse | offen |
+| T05 | Metadaten, Freigaben, Bilder | offen |
+| T06 | Suche, Filter, Startseite | offen |
+| T07 | Wiedergabe direkt, Spuren | offen |
+| T08 | Untertitel | offen |
+| T09 | Ton für Browser, Dolby-Vision-Fassungswahl | offen |
+| T10 | Profile, PIN, Anmeldung | offen |
+| T11 | Qualitätsmerkmale lokal | offen |
+| T12 | Betrieb: Schlüssel, Backup, Updates | offen |
+| T13 | Parallelbetrieb und Lasttest | offen |
+| T14 | Jellyfin abschalten | offen |
+| T15 | Smartphone-App (später) | offen |
+| T16 | Live-TV, Cast, Bild-Untertitel (nur bei Bedarf) | offen |
