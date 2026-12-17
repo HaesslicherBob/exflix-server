@@ -11,7 +11,7 @@ from .models import (Playback, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import TICKS_PER_MS, card, to_ms
 
-MIN_RESUME = 0.05   # darunter gilt ein Titel als nicht angefangen
+MIN_RESUME_MS = 30_000  # vorher wird nichts gespeichert und nichts gelöscht
 MAX_RESUME = 0.90   # darüber als gesehen
 MAX_VERSION_TRIES = 3
 SECRET_KEYS = {"apikey", "api_key", "token", "access_token", "x-emby-token"}
@@ -123,32 +123,35 @@ def save_progress(jf: Jellyfin, req: ProgressRequest) -> ProgressResult:
     Fortschritt daher nicht am Profil speichern, /UserItems/…/UserData tut es.
     """
     uid, iid = norm_id(req.profile_id), norm_id(req.item_id)
-    device, _, play_session = (req.session_id or "").partition(".")
-    if play_session and re.fullmatch(r"[0-9a-f]{32}", play_session):
-        try:
-            if req.event == "stop":  # beendet eine laufende Transkodierung
-                jf.call("POST", "/Sessions/Playing/Stopped", device_id=device,
-                        body={"ItemId": iid, "PlaySessionId": play_session})
-            else:
-                jf.call("POST", "/Sessions/Playing/Ping", device_id=device, playSessionId=play_session)
-        except JellyfinError:
-            pass  # Jellyfin räumt Transkodierungen auch selbst auf
-    if req.event == "start" or req.position_ms is None:
-        return ProgressResult(saved=False)
+    try:  # erst speichern: Die Oberfläche lädt gleich nach dem Stopp neu
+        return _save_position(jf, req, uid, iid)
+    finally:
+        _release(jf, req, iid)
 
+
+def _release(jf: Jellyfin, req: ProgressRequest, iid: str) -> None:
+    """Transkodierung am Leben halten oder beenden."""
+    device, _, play_session = (req.session_id or "").partition(".")
+    if not re.fullmatch(r"[0-9a-f]{32}", play_session):
+        return
+    try:
+        if req.event == "stop":
+            jf.call("POST", "/Sessions/Playing/Stopped", device_id=device, body={"ItemId": iid, "PlaySessionId": play_session})
+        else:
+            jf.call("POST", "/Sessions/Playing/Ping", device_id=device, playSessionId=play_session)
+    except JellyfinError:
+        pass  # Jellyfin räumt Transkodierungen auch selbst auf
+
+
+def _save_position(jf: Jellyfin, req: ProgressRequest, uid: str, iid: str) -> ProgressResult:
+    if req.event == "start" or req.position_ms is None or req.position_ms < MIN_RESUME_MS:
+        return ProgressResult(saved=False)
     duration = req.duration_ms or to_ms(jf.item(uid, iid).get("RunTimeTicks")) or 0
-    share = req.position_ms / duration if duration else None
     now = datetime.now(timezone.utc).isoformat()
-    if share is not None and share < MIN_RESUME:
-        if req.event == "progress":  # gerade gestartet: alte Position nicht überschreiben
-            return ProgressResult(saved=False)
-        position = 0
-    else:
-        position = req.position_ms
-    if req.event == "stop" and share is not None and share >= MAX_RESUME:
+    if req.event == "stop" and duration and req.position_ms >= duration * MAX_RESUME:
         count = (jf.user_data(uid, iid).get("PlayCount") or 0) + 1
         jf.save_user_data(uid, iid, {"Played": True, "PlayCount": count,
                                      "PlaybackPositionTicks": 0, "LastPlayedDate": now})
         return ProgressResult(saved=True, played=True)
-    jf.save_user_data(uid, iid, {"PlaybackPositionTicks": position * TICKS_PER_MS, "LastPlayedDate": now})
+    jf.save_user_data(uid, iid, {"PlaybackPositionTicks": req.position_ms * TICKS_PER_MS, "LastPlayedDate": now})
     return ProgressResult(saved=True)

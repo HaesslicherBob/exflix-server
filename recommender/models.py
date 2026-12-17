@@ -44,6 +44,7 @@ class Card(BaseModel):
     progress_text: str | None = Field(None, description='z. B. "Noch 43 Min."')
     played: bool = False
     favorite: bool = False
+    badge: str | None = Field(None, description='Marke auf dem Bild, z. B. "Nächste Folge"')
     play_label: str = "Abspielen"
 
 

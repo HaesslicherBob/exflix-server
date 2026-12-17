@@ -54,7 +54,7 @@ class Fake(BaseHTTPRequestHandler):
             return {**base, "Type": "Movie", "Name": "Film (2003) [tmdbid-7]", "ProductionYear": 2003,
                     "RunTimeTicks": self.runtime, "OfficialRating": "FSK-16", "CommunityRating": 7.08,
                     "MediaSources": [{"Id": TWIN, "Name": "Stream"}, {"Id": MOVIE, "Name": "NAS"}],
-                    "UserData": {"PlaybackPositionTicks": H // 4, "PlayCount": 2}}
+                    "UserData": {"PlaybackPositionTicks": H // 4, "PlayCount": 2, "LastPlayedDate": "2026-12-10T10:00:00Z"}}
         if i == SERIES:
             return {**base, "Type": "Series", "Name": "Serie"}
         if i in (EP1, EP2):
@@ -76,7 +76,8 @@ class Fake(BaseHTTPRequestHandler):
         if p == "/Users":
             return self.out([{"Id": USER, "Name": "Test"}])
         if p == "/UserItems/Resume":
-            return items([MOVIE])
+            assert q["parentId"] in (LIB, LIB_SMALL, LIB_SERIES)  # ohne Bibliothek fehlen Titel
+            return items([MOVIE] if q["parentId"] == LIB and Fake.resumable else [])
         if p == "/Library/VirtualFolders":
             return self.out([{"Name": "Klein", "CollectionType": "movies", "ItemId": dashed(LIB_SMALL)},
                              {"Name": "Filme", "CollectionType": "movies", "ItemId": dashed(LIB)},
@@ -91,6 +92,8 @@ class Fake(BaseHTTPRequestHandler):
         if p.startswith(("/UserFavoriteItems/", "/UserPlayedItems/")):
             Fake.writes.append((self.command, p, q.get("userId")))
             return self.out({})
+        if p == "/Items" and q.get("parentId") == SERIES:
+            return self.out({"Items": [{"Id": EP1, "UserData": {"LastPlayedDate": Fake.series_date}}]})
         if p == "/Items" and "parentId" in q:
             if q.get("Limit") == "0":
                 assert q.get("userId")  # ohne Profil zählt Jellyfin falsch
@@ -174,6 +177,7 @@ def client(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def reset():
     Fake.writes, Fake.seen, Fake.runtime, Fake.direct = [], [], H, False
+    Fake.resumable, Fake.series_date = True, ""
 
 
 P = {"profile_id": USER}
@@ -287,8 +291,11 @@ def test_progress(client):
     assert report(client, "start", 0) == {"saved": False, "played": False}
     assert report(client, "progress", 5_000)["saved"] is False  # alte Position bleibt
     assert Fake.writes == []
+    assert report(client, "stop", 20_000)["saved"] is False  # kurz hineingeschaut: alte Position bleibt
     assert report(client, "stop", None)["saved"] is False  # vor dem ersten Bild abgebrochen
     assert Fake.writes == []
+    assert report(client, "stop", 45_000) == {"saved": True, "played": False}  # unter 5 %, zählt trotzdem
+    assert Fake.writes[-1][1]["PlaybackPositionTicks"] == 450_000_000
     report(client, "progress", 1_200_000)
     path, body = Fake.writes[-1]
     assert path == f"/UserItems/{MOVIE}/UserData" and body["PlaybackPositionTicks"] == 12_000_000_000
@@ -337,7 +344,18 @@ def test_browse(client):
 
 def test_next_episode_joins_continue_watching(client):
     rows = client.get("/api/v1/browse/series", params=P).json()["rows"]
-    assert rows[0]["items"][-1]["subtitle"] == "S1 F2 · Teil 2"
+    card = rows[0]["items"][0]
+    assert (rows[0]["id"], card["subtitle"], card["badge"]) == ("weiterschauen", "S1 F2 · Teil 2", "Nächste Folge")
+
+
+@pytest.mark.parametrize("date, order", [("2026-12-11T10:00:00Z", [EP2, MOVIE]), ("2026-12-09T10:00:00Z", [MOVIE, EP2])])
+def test_continue_watching_is_live_and_latest_first(client, date, order):
+    Fake.series_date = date
+    client.app.state.service.library.cache._data.clear()
+    first = lambda: client.get("/api/v1/home", params=P).json()["rows"][0]
+    assert first()["id"] == "weiterschauen" and [i["id"] for i in first()["items"]] == order
+    Fake.resumable = False  # gerade zu Ende gesehen: ohne Neuaufbau weg
+    assert [i["id"] for i in first()["items"]] == [EP2]
 
 
 def test_library_options(client):

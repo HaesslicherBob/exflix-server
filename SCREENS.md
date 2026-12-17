@@ -27,6 +27,8 @@ Der Name der Oberfläche kommt vom Server (`GET /status`, `name`); „ex“ dari
 
 In Compose: je Gruppe `focusGroup()` mit `focusRestorer()`, für Regel 4 eine `BringIntoViewSpec` mit festem Anfang.
 
+Symbole: `web/icons.js`. Außerhalb des Players steht der Text daneben (im schmalen Menü nur das Symbol).
+
 ## 1. Profilwahl
 
 `GET /profiles`. Überschrift „Wer schaut?“, eine Zeile mit Profilen (Bild oder `initial` auf `color`).
@@ -40,7 +42,7 @@ Erster Fokus: „Abspielen“ im großen Titel (`hero`).
 - Großer Titel: 15,4 Einheiten hoch ab 6 vom oberen Rand, danach beginnen die Zeilen. Unter 420 Pixeln Höhe ohne Beschreibung.
 - Liegt der Fokus 400 ms auf einer Karte, übernimmt der große Titel deren Daten. Das Hintergrundbild blendet in 450 ms über.
 - Großer Titel: Logo (sonst Text), `subtitle` + `meta` + `progress_text`, zwei Zeilen Beschreibung, Knöpfe `play_label` und „Mehr Infos“.
-- Karte: Bild 16:9, Breite 13,6 Einheiten, Titel darunter. Balken bei `progress`, Marke „Gesehen“ bei `played`. OK öffnet die Detailseite.
+- Karte: Bild 16:9, Breite 13,6 Einheiten, Titel darunter. Balken bei `progress`, Marke `badge`, sonst „Gesehen“ bei `played` ohne `progress`. OK öffnet die Detailseite.
 - Nach der Rückkehr wird im Hintergrund neu geladen und nur bei Änderungen neu gezeichnet.
 
 ## 3. Detail
@@ -64,7 +66,9 @@ Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, w
 
 - Leiste ausgeblendet: OK pausiert, Links/Rechts springt um `seek_step_ms`, Hoch/Runter zeigt die Leiste.
 - Auf der Zeitleiste springen Links/Rechts ebenfalls, gehalten dreimal so weit. Gesprungen wird erst 450 ms nach dem letzten Druck.
-- Knöpfe: Pause, 10 s zurück, 10 s vor, Ton und Untertitel, Version, Nächste Folge. Was es nicht gibt, wird ausgeblendet.
+- Knöpfe nur mit Symbol: Pause, 10 s zurück, 10 s vor, Nächste Folge; rechts Ton und Untertitel, Version, Vollbild. Der Name steht bei Fokus darüber. Was es nicht gibt, wird ausgeblendet.
+- Menüs schließen mit „Zurück“, nach der Auswahl und bei Klick daneben. Die schon aktive Auswahl schließt nur und lädt nicht neu.
+- Nur im Browser: Klick aufs Bild pausiert, Doppelklick oder Taste F schaltet Vollbild. Beim Verlassen endet es, wenn es im Player begann.
 - „Zurück“ schließt erst ein offenes Menü, sonst den Player. Am Ende startet `next`, sonst geht es zurück.
 - Nach 4 Sekunden Laden erscheint ein Hinweis, dass die Quelle geprüft wird. Bei Fehlern: „Erneut versuchen“ und „Zurück“.
 
@@ -74,7 +78,7 @@ Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, w
 
 - OK auf einem Genre lädt dieselbe Seite mit `genre`. Die alte bleibt abgedunkelt stehen, der Fokus danach auf dem Genre.
 - `all_label` übernimmt das gewählte Genre als Filter in die Gesamtansicht.
-- „Weiterschauen“ steht oben, sobald etwas angefangen ist; bei Serien mit der nächsten Folge.
+- „Weiterschauen“ steht oben: angefangene Titel und nächste Folgen (Marke „Nächste Folge“), zuletzt Gesehenes zuerst, je Serie ein Eintrag.
 
 ## 7. Gesamtansicht
 

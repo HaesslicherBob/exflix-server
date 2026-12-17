@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { focus, focusFirst, setRoot } from "./nav.js";
-import { backButton, button, clock, h, toast, waiting } from "./ui.js";
+import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
 
@@ -9,16 +9,16 @@ export function openPlayer(itemId, { restart, leave, replace }) {
   const heading = h("h1"), sub = h("p", { class: "muted" });
   const fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
   const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, fill, knob));
-  const play = button("Pause", () => toggle(), { "data-autofocus": true });
-  const nextBtn = button("Nächste Folge", () => info.next && replace(info.next.id));
-  const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"));
-  const versionBtn = button("Version", () => openMenu("version"));
+  const play = button("Pause", () => toggle(), { icon: "pause", bare: true, "data-autofocus": true });
+  const nextBtn = button("Nächste Folge", () => info.next && replace(info.next.id), { icon: "next", bare: true });
+  const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
+  const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
   const overlay = h("div");
   const screen = h("section", { class: "screen player show" }, video, overlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
-        h("div", { class: "buttons", "data-nav": "x" }, play, button("10 s zurück", () => jump(-1)),
-          button("10 s vor", () => jump(1)), tracksBtn, versionBtn, nextBtn))));
+        h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
+          button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
 
   let info = null, hls = null, started = false, closed = false, resumeAt = 0;
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false;
@@ -100,7 +100,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     finish();
     overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Das hat nicht geklappt"),
       h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, text),
-      h("div", { class: "buttons", "data-nav": "x" }, button("Erneut versuchen", () => load({ start_ms: Math.round(resumeAt) || null })), button("Zurück", leave))));
+      h("div", { class: "buttons", "data-nav": "x" }, button("Erneut versuchen", () => load({ start_ms: Math.round(resumeAt) || null }), { icon: "restart" }), backButton(leave))));
     focusFirst();
   }
 
@@ -110,7 +110,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     fill.style.width = knob.style.left = `${share}%`;
     now.textContent = clock(at);
     total.textContent = all ? clock(all) : "";
-    play.textContent = video.paused ? "Weiter" : "Pause";
+    relabel(play, ...(video.paused ? ["Weiter", "play"] : ["Pause", "pause"]));
   }
 
   function show() {
@@ -134,11 +134,14 @@ export function openPlayer(itemId, { restart, leave, replace }) {
   }
 
   // ---- Menüs ---------------------------------------------------------------
+  let opener = null;
   function openMenu(kind) {
+    opener = kind === "version" ? versionBtn : tracksBtn;
     const at = () => ({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id });
     const audio = () => info.audio_tracks.find((t) => t.selected)?.index;
     const burned = () => info.subtitle_tracks.find((t) => t.selected && !t.url)?.index;
-    const option = (t, pick) => button(t.label, () => { closeMenu(); pick(); }, { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected });
+    const option = (t, pick) => button(t.label, () => { closeMenu(); if (!t.selected) pick(); }, // schon aktiv: nur schließen
+      { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected });
     const parts = kind === "version"
       ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => load({ start_ms: at().start_ms, version_id: v.id })))]
       : [h("h2", {}, "Ton"), info.audio_tracks.map((t) => option(t, () => load({ ...at(), audio_index: t.index, subtitle_index: burned() ?? null }))),
@@ -149,7 +152,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     focusFirst();
     show();
   }
-  function closeMenu() { overlay.replaceChildren(); focus(play); show(); }
+  function closeMenu() { overlay.replaceChildren(); focus(opener || play); show(); }
 
   function subtitles(track, at, audio_index) {
     const wasBurned = info.subtitle_tracks.some((t) => t.selected && !t.url);
@@ -181,7 +184,22 @@ export function openPlayer(itemId, { restart, leave, replace }) {
   video.addEventListener("timeupdate", () => { if (info && target == null) draw(); });
   video.addEventListener("error", () => { if (info && !hls) fail("Dieses Format kann hier nicht abgespielt werden."); });
   video.addEventListener("ended", () => { if (info?.next) { toast("Nächste Folge"); replace(info.next.id); } else leave(); });
-  video.addEventListener("click", toggle);
+  // Klick aufs Bild: Pause, Doppelklick: Vollbild. Die Leiste liegt über dem Video, zählt aber nur an freien Stellen.
+  let clickTimer;
+  const onPicture = (e) => e.target === video || ["DIV", "HEADER", "FOOTER"].includes(e.target.tagName) && e.target.closest(".osd");
+  screen.addEventListener("click", (e) => {
+    const menu = overlay.querySelector(".menu");
+    if (!menu || menu.contains(e.target)) return;
+    e.stopPropagation(); // neben dem Menü: nur schließen
+    e.preventDefault();
+    closeMenu();
+  }, true);
+  screen.addEventListener("click", (e) => {
+    if (!onPicture(e) || !info) return;
+    clearTimeout(clickTimer);
+    if (e.detail === 1) clickTimer = setTimeout(toggle, 250);
+  });
+  screen.addEventListener("dblclick", (e) => { if (onPicture(e)) fullscreen.toggle(); });
   screen.addEventListener("pointermove", (e) => { if (e.movementX || e.movementY) show(); });
   seek.addEventListener("click", (e) => {
     if (!e.detail) return toggle(); // Enter auf der Leiste
@@ -193,6 +211,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     const modal = screen.querySelector("[data-modal]"), visible = screen.classList.contains("show");
     const media = { MediaPlayPause: toggle, MediaPlay: toggle, MediaPause: toggle, MediaStop: leave,
       MediaFastForward: () => jump(1, true), MediaRewind: () => jump(-1, true), MediaTrackNext: () => info?.next && replace(info.next.id) };
+    if (e.key.toLowerCase() === "f") return false; // Vollbild: app.js
     if (media[e.key]) return media[e.key](), true;
     if (["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key)) {
       return modal && modal.classList.contains("menu") ? closeMenu() : leave(), true;
@@ -221,7 +240,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);
-      for (const t of [hideTimer, seekTimer, waitTimer]) clearTimeout(t);
+      for (const t of [hideTimer, seekTimer, waitTimer, clickTimer]) clearTimeout(t);
       finish();
     },
   };

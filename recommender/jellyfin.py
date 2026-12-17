@@ -45,7 +45,7 @@ class Jellyfin:
 
     def auth_header(self, device_id: str = "kino-backend") -> str:
         return (f'MediaBrowser Client="{config.APP_NAME}", Device="{config.APP_NAME}", DeviceId="{device_id}", '
-                f'Version="0.4.0", Token="{self.token}"')
+                f'Version="0.4.1", Token="{self.token}"')
 
     def call(self, method: str, path: str, body: Any = None,
              device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:
@@ -93,12 +93,20 @@ class Jellyfin:
         data = self.get("/Items", Recursive="true", collapseBoxSetItems="false", Fields=FIELDS, **params) or {}
         return data.get("Items") or [], data.get("TotalRecordCount") or 0
 
-    def resume(self, user_id: str, types: str, limit: int = 30) -> list[dict]:
-        return self._items("/UserItems/Resume", userId=user_id, limit=limit, includeItemTypes=types.split(","),
-                           mediaTypes="Video", fields=FIELDS)
+    def resume(self, user_id: str, folder: str, limit: int = 30) -> list[dict]:
+        # Mit includeItemTypes und Gesamtzahl braucht Jellyfin bei Serien fünfmal so lange.
+        items = self._items("/UserItems/Resume", userId=user_id, parentId=folder, limit=limit, mediaTypes="Video",
+                            enableTotalRecordCount="false", fields=FIELDS)
+        return [i for i in items if i.get("Type") in ("Movie", "Episode")]
 
-    def next_up_all(self, user_id: str, limit: int = 30) -> list[dict]:
-        return self._items("/Shows/NextUp", userId=user_id, limit=limit, enableResumable="false", fields=FIELDS)
+    def next_up_all(self, user_id: str, folder: str, limit: int = 20) -> list[dict]:
+        """Nächste Folgen, zuletzt gesehene Serie zuerst."""
+        return self._items("/Shows/NextUp", userId=user_id, parentId=folder, limit=limit, enableResumable="false", fields=FIELDS)
+
+    def series_last_played(self, user_id: str, series_id: str) -> str:
+        found = self._items("/Items", userId=user_id, parentId=series_id, Recursive="true", IncludeItemTypes="Episode",
+                            Filters="IsPlayed", SortBy="DatePlayed", SortOrder="Descending", Limit=1, EnableTotalRecordCount="false")
+        return ((found[0].get("UserData") or {}).get("LastPlayedDate") or "") if found else ""
 
     def recently_played(self, user_id: str, limit: int = 100) -> list[dict]:
         return self._items("/Items", userId=user_id, Filters="IsPlayed", SortBy="DatePlayed",

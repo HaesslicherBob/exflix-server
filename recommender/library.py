@@ -119,7 +119,7 @@ class Library:
     def __init__(self, jf: Jellyfin):
         self.jf = jf
         self.cache = Cache()
-        self.pool = ThreadPoolExecutor(4, thread_name_prefix="library")
+        self.pool = ThreadPoolExecutor(6, thread_name_prefix="library")
 
     # ---- Bibliotheken ------------------------------------------------------
 
@@ -173,13 +173,28 @@ class Library:
         return self._everywhere(uid, kind, filters="IsFavorite", sortBy="SortName", Limit=limit)
 
     def continue_watching(self, uid: str, kind: str | None = None) -> list[dict]:
-        """Angefangene Titel, dazu die nächste Folge bereits begonnener Serien."""
-        types = {"movies": "Movie", "series": "Episode"}.get(kind or "", "Movie,Episode")
-        items = self.jf.resume(uid, types)
-        if kind != "movies":
-            active = {i.get("SeriesId") for i in items}
-            items += [e for e in self.jf.next_up_all(uid) if e.get("SeriesId") not in active]
-        return items
+        """Angefangene Titel und nächste Folgen, zuletzt Gesehenes zuerst, je Serie ein Eintrag.
+
+        Immer frisch und je Bibliothek: Ohne `parentId` lässt Jellyfin Bibliotheken weg, die es
+        dem Profil gerade nicht als Ansicht anbietet.
+        """
+        movies = [f["id"] for f in self._folders(uid, "movies")] if kind != "series" else []
+        series = [f["id"] for f in self._folders(uid, "series")] if kind != "movies" else []
+        calls = [self.pool.submit(self.jf.resume, uid, f) for f in dict.fromkeys(movies + series)]
+        upcoming = [self.pool.submit(self.jf.next_up_all, uid, f) for f in series]
+        found = [((i.get("UserData") or {}).get("LastPlayedDate") or "", i)
+                 for c in calls for i in c.result() if not kind or i["Type"] == {"movies": "Movie", "series": "Episode"}[kind]]
+
+        # Die nächste Folge selbst wurde noch nie gespielt: es zählt, wann die Serie zuletzt lief.
+        following = [{**i, "NextUp": True} for c in upcoming for i in c.result()]
+        dates = self.pool.map(lambda i: self.cache.get((uid, "series_played", i["SeriesId"], i["Id"]), 86400, lambda:
+                              self.jf.series_last_played(uid, norm_id(i["SeriesId"]))) if i.get("SeriesId") else "", following)
+        found += zip(dates, following)
+        found.sort(key=lambda f: f[0], reverse=True)
+        out: dict[str, dict] = {}
+        for _, i in found:
+            out.setdefault(i.get("SeriesId") or i["Id"], i)
+        return distinct(list(out.values()))
 
     def mark(self, uid: str, item_id: str, flags: dict[str, bool]) -> None:
         """Gemerkte Karten anpassen, statt ganze Seiten neu zu laden."""

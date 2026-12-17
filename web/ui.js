@@ -1,4 +1,6 @@
 // Bausteine: DOM-Helfer, Karten, Zeilen.
+import { icon } from "./icons.js";
+
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -26,17 +28,51 @@ export function picture(path, w, fallback, cls = "pic") {
   return box;
 }
 
-export function button(label, onclick, props = {}) {
-  const { primary, ...rest } = props;
-  return h("button", { type: "button", class: primary ? "btn primary" : "btn", onclick, ...rest }, label);
+// Knopf mit Symbol (`icon`) und Text. `bare`: nur Symbol, der Text erscheint als Hinweis bei Fokus und Maus.
+export function button(text, onclick, props = {}) {
+  const { primary, icon: name, bare, ...rest } = props;
+  const el = h("button", { type: "button", class: `btn${primary ? " primary" : ""}${bare ? " bare" : ""}`, onclick, ...rest });
+  relabel(el, text, name);
+  return el;
+}
+export function relabel(el, text, name) {
+  if (el.classList.contains("bare")) {
+    if (el.getAttribute("aria-label") === text) return;
+    el.setAttribute("aria-label", text);
+    return el.replaceChildren(icon(name));
+  }
+  const svg = name ? icon(name) : el.querySelector(".icon");
+  el.replaceChildren(...(svg ? [svg] : []), ...(Array.isArray(text) ? text : [h("span", { class: "label" }, text)]));
 }
 
-export const backButton = (onclick) => button([h("span", { class: "arrow" }), "Zurück"], onclick, { "data-key": "back" });
+export const backButton = (onclick) => button("Zurück", onclick, { icon: "back", "data-key": "back" });
+
+// ---- Vollbild: die ganze Seite, damit es beim Wechsel zur nächsten Folge bleibt ----
+export const fullscreen = {
+  get on() { return !!document.fullscreenElement; },
+  async set(on) {
+    try {
+      if (on && !this.on) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+      if (!on && this.on) await document.exitFullscreen();
+    } catch { toast("Vollbild ist hier nicht möglich"); }
+  },
+  toggle() { return this.set(!this.on); },
+  button() {
+    if (!document.fullscreenEnabled) return null;
+    const look = () => [this.on ? "Vollbild beenden" : "Vollbild", this.on ? "window" : "full"];
+    const el = button(look()[0], () => this.toggle(), { icon: look()[1], bare: true, "data-key": "full" });
+    el.classList.add("full");
+    el.repaint = () => relabel(el, ...look());
+    return el;
+  },
+};
+document.addEventListener("fullscreenchange", () => document.querySelectorAll(".btn.full").forEach((b) => b.repaint()));
 
 export function card(c, { onclick, onfocus, long = false } = {}) {
   const pic = picture(c.images.card, 400, c.title);
-  if (c.progress != null) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
-  if (c.played) pic.append(h("span", { class: "seen" }, "Gesehen"));
+  if (c.progress) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
+  const badge = c.badge || (c.played && c.progress == null && "Gesehen");
+  if (badge) pic.append(h("span", { class: "seen" }, badge));
   const sub = long ? c.overview || "" : c.subtitle || c.progress_text;
   return h("button", { type: "button", class: "card", "data-key": c.id, onclick, onfocus }, pic,
     h("span", { class: "name" }, c.title), sub != null && h("span", { class: "sub" }, sub));
@@ -44,8 +80,9 @@ export function card(c, { onclick, onfocus, long = false } = {}) {
 
 export function poster(c, onclick) {
   const pic = picture(c.images.poster || c.images.card, 300, c.title);
-  if (c.progress != null) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
-  if (c.played) pic.append(h("span", { class: "seen" }, "Gesehen"));
+  if (c.progress) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
+  const badge = c.badge || (c.played && c.progress == null && "Gesehen");
+  if (badge) pic.append(h("span", { class: "seen" }, badge));
   return h("button", { type: "button", class: "card poster", "data-key": c.id, onclick }, pic,
     h("span", { class: "name" }, c.title), h("span", { class: "sub" }, c.meta.join(" · ")));
 }

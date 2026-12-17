@@ -148,18 +148,16 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     def progress(body: m.ProgressRequest) -> m.ProgressResult:
         iid, uid = item_id(body.item_id), user_id(body.profile_id)
         result = save_progress(jf, body)
-        if body.event == "stop" and result.saved:
-            if result.played:
-                svc.mark(uid, iid, played=True)
-            refresh_later(uid)
+        if result.played:
+            svc.mark(uid, iid, played=True)  # „Weiterschauen“ wird ohnehin frisch gelesen
         return result
 
     def refresh_later(uid: str) -> None:
         def run() -> None:
             try:
-                svc.refresh_personal(uid)
+                svc.refresh_favorites(uid)
             except JellyfinError as e:
-                log.warning("Persönliche Zeilen nicht erneuert: %s", e)
+                log.warning("Favoriten nicht erneuert: %s", e)
         threading.Thread(target=run, daemon=True).start()
 
     def set_flag(id: str, body: m.FlagRequest, flag: str) -> m.Flags:

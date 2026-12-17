@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from .jellyfin import Jellyfin, norm_id
+from .jellyfin import Jellyfin, JellyfinError, norm_id
 from .library import Library, distinct, mark_cards, pick_hero
 from .models import Home, Row
 from .present import card
@@ -48,10 +48,7 @@ class Service:
         raw |= self.jf.items_by_ids(uid, missing)
         rows = []
         for p in plans:
-            visible = [raw[i] for i in p.ids if i in raw]
-            if p.id != "weiterschauen":
-                visible = distinct(visible)
-            items = [card(it) for it in visible]
+            items = [card(it) for it in distinct([raw[i] for i in p.ids if i in raw])]
             if p.id.startswith(("genre_", "entdecken", "weil_")):  # frei gewählt: Titel mit Bild zuerst
                 items.sort(key=lambda c: c.images.card is None)
             items = items[:ROW_LENGTH]
@@ -74,24 +71,17 @@ class Service:
         self.last_refresh, self.last_error = _now(), None
         log.info("Startseiten erneuert in %.1f s", time.monotonic() - started)
 
-    def refresh_personal(self, uid: str) -> None:
-        """„Weiterschauen“ und „Favoriten“ erneuern, nach Wiedergabe oder Markieren."""
-        fresh = {
-            "weiterschauen": ("Weiterschauen", self.library.continue_watching(uid)),
-            "favoriten": ("Deine Favoriten", self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")),
-        }
+    def refresh_favorites(self, uid: str) -> None:
+        items = self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")
         with self._lock:
             home = self.homes.get(uid)
             if not home:
                 return
-            rows = [r for r in home.rows if r.id not in fresh]
-            made = {k: Row(id=k, title=t, items=[card(i) for i in items[:ROW_LENGTH]]) for k, (t, items) in fresh.items() if items}
-            if "weiterschauen" in made:
-                rows.insert(0, made["weiterschauen"])
-            if "favoriten" in made:
-                rows.append(made["favoriten"])
+            rows = [r for r in home.rows if r.id != "favoriten"]
+            if items:
+                rows.append(Row(id="favoriten", title="Deine Favoriten", items=[card(i) for i in items[:ROW_LENGTH]]))
             self.homes[uid] = home.model_copy(update={"rows": rows})
-            self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for _, items in fresh.values() for i in items}}
+            self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for i in items}}
 
     def mark(self, uid: str, item_id: str, **flags: bool) -> None:
         """Gemerkte Karten sofort anpassen, ohne alles neu zu laden."""
@@ -103,8 +93,21 @@ class Service:
     # ---- Abruf -------------------------------------------------------------
 
     def home(self, uid: str) -> tuple[Home, dict[str, dict]] | None:
+        """Gemerkte Startseite, „Weiterschauen“ dazu jedes Mal frisch aus Jellyfin."""
         with self._lock:
-            return (self.homes[uid], self.raw[uid]) if uid in self.homes else None
+            if uid not in self.homes:
+                return None
+            home, raw = self.homes[uid], self.raw[uid]
+        try:
+            items = self.library.continue_watching(uid)[:ROW_LENGTH]
+        except JellyfinError as e:
+            log.warning("Weiterschauen nicht geladen: %s", e)
+            return home, raw
+        if items:
+            row = Row(id="weiterschauen", title="Weiterschauen", items=[card(i) for i in items])
+            home = home.model_copy(update={"rows": [row, *home.rows]})
+            raw = {**raw, **{norm_id(i["Id"]): i for i in items}}
+        return home, raw
 
     @property
     def ready(self) -> bool:

@@ -16,17 +16,21 @@ async function call(path, options) {
 const post = (path, body, keepalive = false, method = "POST") =>
   call(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive });
 
+// Nach einem Stopp erst das Speichern abwarten, sonst zeigen die nächsten Seiten den alten Stand.
+let saved = Promise.resolve();
+const after = (path) => saved.then(() => call(path));
+
 export const session = { profile: null };
 const pid = () => "profile_id=" + session.profile.id;
 
 export const api = {
   profiles: () => call("/profiles"),
-  home: () => call(`/home?${pid()}`),
-  item: (id) => call(`/items/${id}?${pid()}`),
+  home: () => after(`/home?${pid()}`),
+  item: (id) => after(`/items/${id}?${pid()}`),
   similar: (id) => call(`/items/${id}/similar?${pid()}`),
-  episodes: (id, season) => call(`/series/${id}/episodes?season_id=${season}&${pid()}`),
+  episodes: (id, season) => after(`/series/${id}/episodes?season_id=${season}&${pid()}`),
   search: (q) => call(`/search?q=${encodeURIComponent(q)}&${pid()}`),
-  browse: (kind, genre) => call(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
+  browse: (kind, genre) => after(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
   favorites: () => call(`/favorites?${pid()}`),
   options: (kind, library) => call(`/library/${kind}/options?${pid()}${library ? "&library_id=" + library : ""}`),
   findOptions: (kind, filter, q, library) =>
@@ -34,5 +38,9 @@ export const api = {
   library: (kind, query) => call(`/library/${kind}?${pid()}&${query}`),
   flag: (id, flag, on) => post(`/items/${id}/${flag}`, { profile_id: session.profile.id, on }, false, "PUT"),
   playback: (body) => post("/playback", { profile_id: session.profile.id, ...body }),
-  progress: (body, last) => post("/progress", { profile_id: session.profile.id, ...body }, last),
+  progress: (body, last) => {
+    const sent = post("/progress", { profile_id: session.profile.id, ...body }, last);
+    if (body.event === "stop") saved = Promise.race([sent.catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+    return sent;
+  },
 };

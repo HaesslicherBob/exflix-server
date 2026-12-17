@@ -97,6 +97,7 @@ def card(it: dict, in_season: bool = False) -> Card:
         progress = min(1.0, round(position / runtime, 4)) if runtime else 0.0
         progress_text = f"Noch {duration_text(runtime - position)}" if runtime and runtime > position else "Angefangen"
     return Card(
+        badge="Nächste Folge" if it.get("NextUp") else None,
         id=norm_id(it["Id"]), type=kind, title=title, subtitle=subtitle,
         overview=(it.get("Overview") or "").strip() or None, year=year, meta=meta,
         genres=it.get("Genres") or [], images=images(it), runtime_ms=runtime,

@@ -66,7 +66,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
     val subtitle: String? = null, val overview: String? = null, val year: Int? = null,
     val meta: List<String> = emptyList(), val genres: List<String> = emptyList(), val images: Images = Images(),
     val runtime_ms: Long? = null, val position_ms: Long = 0, val progress: Float? = null,
-    val progress_text: String? = null, val played: Boolean = false, val favorite: Boolean = false, val play_label: String = "Abspielen")
+    val progress_text: String? = null, val played: Boolean = false, val favorite: Boolean = false, val badge: String? = null, val play_label: String = "Abspielen")
 
 @Serializable data class Row(val id: String, val title: String, val items: List<Card>)
 @Serializable data class Home(val profile_id: String, val generated_at: String, val hero: Card? = null, val rows: List<Row>)
@@ -123,7 +123,9 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 5. Version, Tonspur oder Bild-Untertitel (`url` leer) wechseln: neue `/playback`-Anfrage mit aktueller Position.
    Text-Untertitel (`url` gesetzt) lädt der Player selbst dazu.
 
-Das Backend entscheidet: unter 5 % gilt ein Titel als nicht angefangen, ab 90 % als gesehen.
+Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte Position bleibt,
+beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
+„Weiterschauen“ kommt bei jeder Anfrage frisch aus Jellyfin: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst.
 
 ## Alte Endpunkte
 

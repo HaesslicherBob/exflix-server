@@ -1,7 +1,7 @@
 // Gesamtansicht „Alle Filme“ / „Alle Serien“. Filter, Sortierungen und Texte kommen vom Server.
 import { api } from "./api.js";
 import { focus, focusFirst } from "./nav.js";
-import { button, h, poster, toast, waiting } from "./ui.js";
+import { button, h, poster, relabel, toast, waiting } from "./ui.js";
 
 const PAGE = 63; // neun Reihen zu sieben
 const BACK = ["Escape", "Backspace", "GoBack", "BrowserBack"];
@@ -33,9 +33,9 @@ function build(kind, options, genre, ui) {
 
   const total = h("span", { class: "total" }), note = h("p", { class: "note" });
   const grid = h("div", { class: "grid posters", "data-nav": "grid" });
-  const sortBtn = button("", () => openSort(), { "data-key": "sort", "data-autofocus": true });
-  const filterBtn = button("", () => openFilters(), { "data-key": "filter" });
-  const resetBtn = button("Zurücksetzen", async () => { const lib = state.filters.has("library"); state.filters.clear(); state.letter = null; focus(filterBtn); if (lib) await switchLibrary(); load(); }, { "data-key": "reset" });
+  const sortBtn = button("", () => openSort(), { icon: "sort", "data-key": "sort", "data-autofocus": true });
+  const filterBtn = button("", () => openFilters(), { icon: "filter", "data-key": "filter" });
+  const resetBtn = button("Zurücksetzen", async () => { const lib = state.filters.has("library"); state.filters.clear(); state.letter = null; focus(filterBtn); if (lib) await switchLibrary(); load(); }, { icon: "close", "data-key": "reset" });
   const letters = h("div", { class: "letters", "data-nav": "x" }, options.letters.map((l) => button(l, () => {
     state.letter = state.letter === l ? null : l;
     load();
@@ -81,8 +81,8 @@ function build(kind, options, genre, ui) {
 
   function paintHead() {
     const count = [...state.filters.values()].reduce((n, v) => n + v.length, 0);
-    sortBtn.textContent = `Sortieren: ${state.sort.label} ${state.order === "asc" ? "↑" : "↓"}`;
-    filterBtn.textContent = count ? `Filter (${count})` : "Filter";
+    relabel(sortBtn, `Sortieren: ${state.sort.label} ${state.order === "asc" ? "↑" : "↓"}`);
+    relabel(filterBtn, count ? `Filter (${count})` : "Filter");
     resetBtn.style.display = count || state.letter ? "" : "none";
     resetBtn.disabled = !(count || state.letter);
     letters.childNodes.forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === state.letter)));
@@ -106,6 +106,12 @@ function build(kind, options, genre, ui) {
     return { box, body };
   }
   function close(target) { drawer?.remove(); drawer = up = null; focus(target); }
+  el.addEventListener("click", (e) => { // daneben geklickt: schließen, sonst nichts auslösen
+    if (!drawer || drawer.contains(e.target)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    close(filterBtn);
+  }, true);
   el.onKey = (e) => {
     if (!drawer || !BACK.includes(e.key)) return false;
     if (e.key === "Backspace" && e.target.tagName === "INPUT" && e.target.value) return false;

@@ -2,7 +2,7 @@ import { api, session } from "./api.js";
 import { focus, focusFirst, setBack, setRoot } from "./nav.js";
 import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
-import { backButton, button, card, h, meta, person, poster, row, sized, title, toast, waiting } from "./ui.js";
+import { backButton, button, card, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
 const KINDS = { filme: "movies", serien: "series" };
@@ -66,7 +66,7 @@ async function render() {
     return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
   } catch (e) {
     if (!fresh()) return;
-    mount("error", message(e.message, [button("Erneut versuchen", render), button("Zur Startseite", () => go("#/", true))]));
+    mount("error", message(e.message, [button("Erneut versuchen", render, { icon: "restart" }), button("Zur Startseite", () => go("#/", true), { icon: "home" })]));
     focusFirst();
   }
 }
@@ -91,10 +91,10 @@ function choose(p) {
 
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
-  [["home", "Start", "#/"], ["movies", "Filme", "#/filme"], ["series", "Serien", "#/serien"], ["favorites", "Favoriten", "#/favoriten"],
-    ["search", "Suche", "#/suche"]].map(([id, text, hash]) => button(text, () => { if (location.hash !== hash) go(hash); },
-    { "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
-  button(session.profile.name, () => go("#/profil"), { "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
+  [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
+    ["favorites", "Favoriten", "#/favoriten", "heart"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
+  button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
 const play = (id, restart) => go(`#/spielen/${id}${restart ? "?neu" : ""}`);
 
@@ -156,7 +156,7 @@ function chips(slot, data) {
   const pick = (genre) => go(PATHS[slot] + (genre ? "?genre=" + encodeURIComponent(genre) : ""), true);
   const all = PATHS[slot] + "/alle" + (data.genre ? "?genre=" + encodeURIComponent(data.genre) : "");
   return h("div", { class: "seasons chips", "data-nav": "x", "data-block": true },
-    button(data.all_label, () => go(all), { class: "btn primary", "data-key": "all" }),
+    button(data.all_label, () => go(all), { icon: "grid", primary: true, "data-key": "all" }),
     button("Alle Genres", () => pick(null), { "aria-pressed": String(!data.genre), "data-key": "genre-" }),
     data.genres.map((g) => button(g, () => pick(g), { "aria-pressed": String(g === data.genre), "data-key": "genre-" + g })));
 }
@@ -171,8 +171,8 @@ function buildStart(slot, data) {
     hero.replaceChildren(title(c), meta([c.subtitle, ...c.meta, c.progress_text].filter(Boolean)),
       h("p", { class: "clamp" }, c.overview || ""),
       h("div", { class: "buttons", "data-nav": "x" },
-        button(c.play_label, () => play(c.id), { primary: true, "data-key": "hero-play", "data-autofocus": true }),
-        button("Mehr Infos", () => open(c), { "data-key": "hero-info" })));
+        button(c.play_label, () => play(c.id), { primary: true, icon: "play", "data-key": "hero-play", "data-autofocus": true }),
+        button("Mehr Infos", () => open(c), { icon: "info", "data-key": "hero-info" })));
   };
   const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
   const fill = (d) => {
@@ -195,7 +195,7 @@ function buildStart(slot, data) {
   };
   return el;
 }
-const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played])]));
+const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played, c.badge])]));
 
 // ---- Favoriten --------------------------------------------------------------
 async function showFavorites(fresh) {
@@ -217,8 +217,8 @@ async function showDetail(id, fresh) {
   const bg = backdrop(), below = h("div"), eps = h("div");
   bg.show(d.images.backdrop);
   const actions = h("div", { class: "buttons", "data-nav": "x" },
-    d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, "data-key": "play", "data-autofocus": true }),
-    d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { "data-key": "restart" }),
+    d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
+    d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { icon: "restart", "data-key": "restart" }),
     toggle(d, "favorite"), toggle(d, "played"));
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -257,14 +257,15 @@ async function showDetail(id, fresh) {
   }).catch(() => {});
 }
 
+const flagIcon = (d, flag) => ({ favorite: "heart", played: "check" })[flag] + (d[flag] ? "Full" : "");
 function toggle(d, flag) {
   const b = button(d[flag + "_label"], async () => {
     try {
       const now = await api.flag(d.id, flag, !d[flag]);
       Object.assign(d, now);
-      b.closest(".buttons").querySelectorAll("[data-flag]").forEach((x) => { x.textContent = d[x.dataset.flag + "_label"]; });
+      b.closest(".buttons").querySelectorAll("[data-flag]").forEach((x) => relabel(x, d[x.dataset.flag + "_label"], flagIcon(d, x.dataset.flag)));
     } catch (e) { toast(e.message); }
-  }, { "data-key": flag, "data-flag": flag });
+  }, { icon: flagIcon(d, flag), "data-key": flag, "data-flag": flag });
   return b;
 }
 
@@ -293,13 +294,22 @@ function showSearch() {
 }
 
 // ---- Player -----------------------------------------------------------------
+let ownFullscreen = false; // vom Player eingeschaltet: beim Verlassen wieder aus
 function showPlayer(id) {
-  const player = openPlayer(id, { restart: location.hash.endsWith("?neu"), leave: back, replace: (next) => go(`#/spielen/${next}`, true) });
+  if (current?.name !== "player") ownFullscreen = !fullscreen.on;
+  const player = openPlayer(id, { restart: location.hash.endsWith("?neu"), leave: () => { if (ownFullscreen) fullscreen.set(false); back(); }, replace: (next) => go(`#/spielen/${next}`, true) });
   mount("player", player.screen, () => player.close());
   player.open();
 }
 
 const shared = { go, open, mount, navBar, refocus, kept, PATHS, current: () => current };
+
+// ---- Vollbild mit Taste F -----------------------------------------------------
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "f" || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === "INPUT") return;
+  e.preventDefault();
+  fullscreen.toggle();
+});
 
 // ---- Browserzoom -------------------------------------------------------------
 // Alle Maße hängen an der Fenstergröße, deshalb bliebe Strg +/- ohne Wirkung. Andere Verhältnisse

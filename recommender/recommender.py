@@ -102,7 +102,6 @@ class Recommender:
         watched = list(dict.fromkeys(t for t in map(self._title_id, recent) if t))
         seed = f"{user_id}{date.today().isoformat()}"
         rows = [
-            RowPlan.of("weiterschauen", "Weiterschauen", self.library.continue_watching(user_id)),
             self.fuer_dich(watched, seed),
             shared["trending"],
             shared["neu"],
@@ -113,7 +112,7 @@ class Recommender:
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),
         ]
         if allowed_tags:  # Kinderprofil mit Freigabe per Tag: sonst bliebe die Startseite fast leer
-            rows.insert(1, RowPlan("freigegeben", "Für dich freigegeben",
+            rows.insert(0, RowPlan("freigegeben", "Für dich freigegeben",
                                    self.jf.newest_ids(None, CANDIDATES, allowed_tags)))
         return [r for r in rows if r.ids]
 

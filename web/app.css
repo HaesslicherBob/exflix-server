@@ -26,6 +26,12 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .btn.primary { background: var(--accent); color: #fff; }
 .btn:focus { background: var(--focus); color: #111; }
 .btn[aria-pressed="true"] { border-color: var(--accent); }
+.icon { flex: none; width: 1.7rem; height: 1.7rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon text { font: 700 8px system-ui, sans-serif; text-anchor: middle; fill: currentColor; stroke: none; }
+.icon .cut { stroke: #2c2c32; }
+.btn:focus .icon .cut { stroke: #fff; }
+.icon + .label { margin-left: .7rem; }
+.btn.bare { position: relative; justify-content: center; min-width: 3.6rem; padding: 0; }
 .buttons { display: flex; flex-wrap: wrap; gap: 1rem; }
 
 /* Kopfzeile */
@@ -35,7 +41,6 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .brand::before { content: ""; display: inline-block; margin-right: .7rem; border: .75rem solid transparent;
   border-left: 1.2rem solid var(--accent); border-right: 0; vertical-align: -.05em; }
 .brand b { color: var(--accent); }
-.arrow { width: .9rem; height: .9rem; margin: 0 .7rem 0 .3rem; border: solid currentColor; border-width: 0 0 .25rem .25rem; transform: rotate(45deg); }
 .nav .btn { min-height: 3rem; background: rgba(20, 20, 22, .6); }
 .detail .nav .btn { background: rgba(60, 60, 68, .85); }
 .nav .btn:focus, .detail .nav .btn:focus { background: var(--focus); }
@@ -111,7 +116,9 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .episodes .sub { white-space: normal; height: 4.8em; margin-top: .3rem; -webkit-line-clamp: 3; display: -webkit-box; -webkit-box-orient: vertical; line-height: 1.5; }
 
 /* Filme, Serien, Favoriten, Gesamtansicht */
-.nav .btn { padding: 0 1.4rem; }
+.nav .btn { padding: 0 1.2rem; }
+.nav .btn.bare { min-width: 3rem; padding: 0; }
+.nav .icon { width: 1.5rem; height: 1.5rem; }
 .chips { padding: .2rem var(--safe-x) .4rem; }
 .chips .btn { min-height: 3rem; padding: 0 1.4rem; }
 .busy .rows, .busy .hero { opacity: .4; }
@@ -168,7 +175,14 @@ h2.note { font-size: 1.7rem; }
 .seek i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
 .seek b { position: absolute; top: 50%; width: 1.3rem; height: 1.3rem; margin: -.65rem 0 0 -.65rem; border-radius: 50%; background: var(--accent); }
 .seek:focus b { background: var(--focus); box-shadow: 0 0 0 .35rem var(--accent); }
-.player .buttons { margin-top: 1rem; }
+.player footer .buttons { margin-top: .6rem; align-items: center; }
+.player .btn.bare { min-width: 4.4rem; min-height: 4.4rem; border-radius: 50%; }
+.player .btn.bare .icon { width: 2.3rem; height: 2.3rem; }
+.player .btn.bare::after { content: attr(aria-label); position: absolute; bottom: calc(100% + .5rem); left: 0; padding: .2rem .9rem; border-radius: .4rem;
+  background: rgba(0, 0, 0, .85); color: #fff; font-size: 1.2rem; white-space: nowrap; visibility: hidden; }
+.player .gap ~ .btn.bare::after { left: auto; right: 0; }
+.player .btn.bare:focus::after, .player .btn.bare:hover::after { visibility: visible; }
+.player .gap { flex: 1; }
 .player .wait { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
 .menu { position: absolute; z-index: 4; right: var(--safe-x); bottom: 12rem; width: 40rem; max-width: 86vw; max-height: 60vh;
   padding: 1.4rem; border-radius: .8rem; background: #18181b; overflow-y: auto; }
@@ -193,6 +207,8 @@ h2.note { font-size: 1.7rem; }
   .nav { gap: .4rem; overflow-x: auto; }
   .nav .brand { display: none; }
   .nav .btn { flex: none; }
+  .nav .btn .label { display: none; }
+  .nav .btn .icon { width: 2rem; height: 2rem; }
   .grid, .grid.posters { grid-template-columns: repeat(2, 1fr); gap: 1.4rem; }
   .poster .pic { height: 66vw; }
   .grid .card { width: 100%; }
