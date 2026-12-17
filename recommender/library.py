@@ -328,6 +328,11 @@ class Library:
         folder, title = self._folder(uid, kind, library), KINDS[kind][2]
         if not folder:
             return LibraryPage(items=[], total=0, total_text=f"Keine {title}", start=start, message=f"Keine {title} vorhanden.")
+        if kind == "movies" and params == {"filters": "IsResumable"}:  # liefert Jellyfin bei Filmen immer leer
+            found = [i for i in self.jf.resume(uid, folder, 200) if i["Type"] == "Movie"]
+            count = f"{len(found)} {title if len(found) != 1 else title[:-1]}"
+            return LibraryPage(items=[card(i) for i in found], total=len(found), start=0, total_text=count,
+                               message=None if found else f"Keine {title} mit diesen Filtern.")
         if sort == "random":  # Jellyfin mischt je Abfrage neu: einmal ziehen, dann daraus blättern
             key = (uid, "random", kind, repr(sorted(params.items())), folder)
             pool = self.cache.peek(key) if start else None

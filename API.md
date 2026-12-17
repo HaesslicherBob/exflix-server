@@ -93,7 +93,8 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
     val start: Int, val next_start: Int? = null, val message: String? = null)
 @Serializable data class Flags(val favorite: Boolean, val favorite_label: String, val played: Boolean, val played_label: String)
 
-@Serializable data class ClientCaps(val containers: List<String>, val video_codecs: List<String>, val audio_codecs: List<String>, val max_bitrate: Int)
+@Serializable data class ClientCaps(val containers: List<String>, val video_codecs: List<String>, val audio_codecs: List<String>, val max_bitrate: Int,
+    val hls_container: String = "ts" /* ExoPlayer lehnt Jellyfins mp4-Stücke ab */)
 @Serializable data class PlaybackRequest(
     val item_id: String, val profile_id: String, val start_ms: Long? = null, val version_id: String? = null,
     val audio_index: Int? = null, val subtitle_index: Int? = null, val client: ClientCaps)

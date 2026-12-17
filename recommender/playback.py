@@ -28,12 +28,14 @@ def safe_query(query: str) -> str:
 def device_profile(req: PlaybackRequest) -> dict:
     c = req.client
     video, audio = ",".join(c.video_codecs), ",".join(c.audio_codecs)
+    # In TS passen nur diese Formate; alles andere wandelt Jellyfin in das erste davon um.
+    target = ",".join(v for v in c.video_codecs if v in ("h264", "hevc")) or "h264" if c.hls_container == "ts" else video
     return {
         "MaxStreamingBitrate": c.max_bitrate,
         "DirectPlayProfiles": [{"Type": "Video", "Container": ",".join(c.containers),
                                 "VideoCodec": video, "AudioCodec": audio}],
-        "TranscodingProfiles": [{"Type": "Video", "Container": "mp4", "Protocol": "hls", "Context": "Streaming",
-                                 "VideoCodec": video, "AudioCodec": "aac", "MaxAudioChannels": "6",
+        "TranscodingProfiles": [{"Type": "Video", "Container": c.hls_container, "Protocol": "hls", "Context": "Streaming",
+                                 "VideoCodec": target, "AudioCodec": "aac", "MaxAudioChannels": "6",
                                  "MinSegments": 1, "BreakOnNonKeyFrames": False}],
         "ContainerProfiles": [], "CodecProfiles": [],
         "SubtitleProfiles": [{"Format": "vtt", "Method": "External"}],

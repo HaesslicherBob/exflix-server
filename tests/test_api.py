@@ -410,3 +410,18 @@ def test_name_comes_from_one_place(client, monkeypatch):
     monkeypatch.setattr(config, "APP_NAME", "A & B")
     assert "<title>A &amp; B</title>" in client.get("/").text
     assert client.get("/api/v1/status").json()["name"] == "A & B"
+
+
+def test_started_movies(client):
+    """Jellyfins Filter IsResumable bleibt bei Filmen leer, die Liste kommt von /UserItems/Resume."""
+    Fake.resumable = True
+    d = client.get("/api/v1/library/movies", params={"profile_id": USER, "f": "status:resumable"}).json()
+    assert [i["id"] for i in d["items"]] == [MOVIE] and d["next_start"] is None and d["total"] == 1
+
+
+def test_ts_profile_only_lists_codecs_that_fit():
+    from recommender.models import ClientCaps, PlaybackRequest
+    from recommender.playback import device_profile
+    caps = ClientCaps(video_codecs=["h264", "hevc", "av1"], hls_container="ts")
+    target = device_profile(PlaybackRequest(item_id="a", profile_id="b", client=caps))["TranscodingProfiles"][0]
+    assert (target["Container"], target["VideoCodec"]) == ("ts", "h264,hevc")

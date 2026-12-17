@@ -163,6 +163,7 @@ class ClientCaps(BaseModel):
     video_codecs: list[str] = ["h264"]
     audio_codecs: list[str] = ["aac", "mp3"]
     max_bitrate: int = Field(20_000_000, ge=500_000, le=200_000_000)
+    hls_container: Literal["mp4", "ts"] = Field("mp4", description="Format umgewandelter Stücke. ExoPlayer braucht ts")
 
 
 class PlaybackRequest(BaseModel):
