@@ -1,0 +1,20 @@
+services:
+  recommender:
+    build: .
+    image: jellyfin-netflix:0.1.0
+    container_name: jellyfin-netflix
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REC_INDEX: /data/index_raw.json
+      REC_DATA: /data
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
