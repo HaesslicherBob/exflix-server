@@ -19,3 +19,5 @@
 
 ## Ergebnis
 (leer, nach der Sitzung ausfüllen: Zahlen, Version, offene Punkte)
+
+Repo: https://github.com/HaesslicherBob/medienlotse (privat, 44 Dateien, 52 Tests grün in 127 s). Ausgeschlossen: analyse/ct103, ct108, referenz, backup, Nutzerdaten-JSON. Lokal: /home/markus/Dokumente/Claude/medienlotse.
