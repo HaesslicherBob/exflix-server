@@ -318,6 +318,7 @@ const ZOOMS = [.25, .33, .5, .67, .75, .8, .9, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 function applyZoom() {
   const ratio = window.outerWidth / window.innerWidth;
   document.documentElement.style.setProperty("--zoom", ZOOMS.find((z) => Math.abs(ratio / z - 1) < .015) || 1);
+  document.documentElement.classList.toggle("tight", window.innerWidth / parseFloat(getComputedStyle(document.documentElement).fontSize) < 90);
 }
 window.addEventListener("resize", applyZoom);
 applyZoom();

@@ -76,9 +76,9 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .fallback { display: flex; align-items: center; justify-content: center; height: 100%; padding: .6rem 1rem;
   text-align: center; font-size: 1.2rem; line-height: 1.3; font-weight: 600; color: var(--muted); }
-.card .name { display: block; margin-top: .6rem; font-size: 1.2rem; color: var(--muted); overflow: hidden;
+.card .name { display: block; margin-top: .6rem; font-size: 1.2rem; line-height: 1.3; color: var(--muted); overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis; }
-.card .sub { display: block; font-size: 1.1rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card .sub { display: block; font-size: 1.1rem; line-height: 1.25; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card:focus { z-index: 2; }
 .card:focus .pic { transform: scale(1.07); box-shadow: 0 0 0 .28rem var(--focus); }
 .card:focus .name { color: var(--text); }
@@ -119,6 +119,7 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .nav .btn { padding: 0 1.2rem; }
 .nav .btn.bare { min-width: 3rem; padding: 0; }
 .nav .icon { width: 1.5rem; height: 1.5rem; }
+.tight .nav .label { display: none; } /* stark gezoomt: nur Symbole */
 .chips { padding: .2rem var(--safe-x) .4rem; }
 .chips .btn { min-height: 3rem; padding: 0 1.4rem; }
 .busy .rows, .busy .hero { opacity: .4; }
@@ -206,7 +207,7 @@ h2.note { font-size: 1.7rem; }
   .hero h1, .detail h1 { font-size: 2.8rem; }
   .nav { gap: .4rem; overflow-x: auto; }
   .nav .brand { display: none; }
-  .nav .btn { flex: none; }
+  .nav .btn { flex: none; padding: 0 .7rem; }
   .nav .btn .label { display: none; }
   .nav .btn .icon { width: 2rem; height: 2rem; }
   .grid, .grid.posters { grid-template-columns: repeat(2, 1fr); gap: 1.4rem; }
