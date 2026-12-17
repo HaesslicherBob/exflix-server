@@ -2,7 +2,7 @@ import { api, session } from "./api.js";
 import { focus, focusFirst, setBack, setRoot } from "./nav.js";
 import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
-import { button, card, h, meta, person, poster, row, sized, title, toast, waiting } from "./ui.js";
+import { backButton, button, card, h, meta, person, poster, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
 const KINDS = { filme: "movies", serien: "series" };
@@ -90,7 +90,7 @@ function choose(p) {
 }
 
 // ---- Gemeinsames ------------------------------------------------------------
-const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, "Kino"),
+const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/"], ["movies", "Filme", "#/filme"], ["series", "Serien", "#/serien"], ["favorites", "Favoriten", "#/favoriten"],
     ["search", "Suche", "#/suche"]].map(([id, text, hash]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
@@ -219,8 +219,9 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { "data-key": "restart" }),
-    toggle(d, "favorite"), toggle(d, "played"), button("Zurück", back, { "data-key": "back" }));
+    toggle(d, "favorite"), toggle(d, "played"));
   const el = h("section", { class: "screen detail scroll" }, bg,
+    h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
     h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
       h("p", { class: "clamp", style: { marginTop: ".8rem" } }, d.overview || "Keine Beschreibung vorhanden."),
       d.facts.map((f) => h("p", { class: "muted" }, f)),
@@ -299,6 +300,17 @@ function showPlayer(id) {
 }
 
 const shared = { go, open, mount, navBar, refocus, kept, PATHS, current: () => current };
+
+// ---- Browserzoom -------------------------------------------------------------
+// Alle Maße hängen an der Fenstergröße, deshalb bliebe Strg +/- ohne Wirkung. Andere Verhältnisse
+// als echte Zoomstufen (etwa eine Seitenleiste) zählen nicht.
+const ZOOMS = [.25, .33, .5, .67, .75, .8, .9, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function applyZoom() {
+  const ratio = window.outerWidth / window.innerWidth;
+  document.documentElement.style.setProperty("--zoom", ZOOMS.find((z) => Math.abs(ratio / z - 1) < .015) || 1);
+}
+window.addEventListener("resize", applyZoom);
+applyZoom();
 
 // ---- Los --------------------------------------------------------------------
 try { session.profile = JSON.parse(localStorage.getItem("kino.profil")); } catch { /* Profilauswahl zeigen */ }

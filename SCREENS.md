@@ -1,7 +1,9 @@
 # Bildschirme und Bedienung
 
 Vorlage für die Compose-App. Maße in Anteilen eines 16:9-Bildes: 1 Einheit = 1/96 der Breite
-(960 dp breit: 10 dp). Sicherer Rand: 4,8 Einheiten links und rechts, 2,4 oben und unten.
+(960 dp breit: 10 dp). Im Browser gilt der kleinere Wert aus 1/96 der Breite und 1/54 der Höhe,
+mindestens 8 Pixel, mal Browserzoom: So sind in jedem Querformat mindestens zwei ganze Zeilen unter dem großen Titel zu sehen.
+Der Name der Oberfläche kommt vom Server (`GET /status`, `name`); „ex“ darin ist rot. Sicherer Rand: 4,8 Einheiten links und rechts, 2,4 oben und unten.
 
 ## Tasten
 
@@ -35,28 +37,30 @@ Die Wahl wird auf dem Gerät gemerkt. Beim nächsten Start geht es direkt zu „
 `GET /home`. Von oben: Menü (Start, Filme, Serien, Favoriten, Suche, Profil), großer Titel, Zeilen.
 Erster Fokus: „Abspielen“ im großen Titel (`hero`).
 
+- Großer Titel: 15,4 Einheiten hoch ab 6 vom oberen Rand, danach beginnen die Zeilen. Unter 420 Pixeln Höhe ohne Beschreibung.
 - Liegt der Fokus 400 ms auf einer Karte, übernimmt der große Titel deren Daten. Das Hintergrundbild blendet in 450 ms über.
-- Großer Titel: Logo (sonst Text), `subtitle` + `meta` + `progress_text`, drei Zeilen Beschreibung, Knöpfe `play_label` und „Mehr Infos“.
-- Karte: Bild 16:9, Breite 15,6 Einheiten, Titel darunter. Balken bei `progress`, Marke „Gesehen“ bei `played`. OK öffnet die Detailseite.
+- Großer Titel: Logo (sonst Text), `subtitle` + `meta` + `progress_text`, zwei Zeilen Beschreibung, Knöpfe `play_label` und „Mehr Infos“.
+- Karte: Bild 16:9, Breite 13,6 Einheiten, Titel darunter. Balken bei `progress`, Marke „Gesehen“ bei `played`. OK öffnet die Detailseite.
 - Nach der Rückkehr wird im Hintergrund neu geladen und nur bei Änderungen neu gezeichnet.
 
 ## 3. Detail
 
 `GET /items/{id}`, danach `/series/{id}/episodes` und `/items/{id}/similar`.
-Gruppen: Knöpfe, Staffeln, Folgen, Besetzung, Ähnliche Titel. Erster Fokus: `play_label`.
+Gruppen: Zurück (oben links), Knöpfe, Staffeln, Folgen, Besetzung, Ähnliche Titel. Erster Fokus: `play_label`.
 
+- Der Zurück-Knopf ist für Maus und Touch. In der TV-App reicht die Zurück-Taste, der Knopf kann entfallen.
 - `play_label` startet `play_item_id`. „Von vorn“ erscheint nur bei `position_ms > 0`.
 - `favorite_label` und `played_label` schalten um; die Antwort (`Flags`) enthält die neuen Beschriftungen. Der Fokus bleibt auf dem Knopf.
 - Serien: `selected_season_id` ist vorgewählt, die Folgenzeile steht auf `focus_index`. OK auf einer Folge startet sie.
 
 ## 4. Suche
 
-`GET /search`. Textfeld, darunter Raster mit fünf Spalten. Suche 350 ms nach der letzten Eingabe oder mit Enter.
+`GET /search`. Textfeld, darunter Raster mit so vielen Spalten, wie passen (am Fernseher sechs). Suche 350 ms nach der letzten Eingabe oder mit Enter.
 Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, wenn man zurückkommt.
 
 ## 5. Player
 
-`POST /playback`, `POST /progress`. Vollbild mit Titel oben, Leiste und Knöpfen unten; blendet nach 4 Sekunden aus, bei Pause nicht.
+`POST /playback`, `POST /progress`. Vollbild mit Zurück-Knopf und Titel oben, Leiste und Knöpfen unten; blendet nach 4 Sekunden aus, bei Pause nicht.
 
 - Leiste ausgeblendet: OK pausiert, Links/Rechts springt um `seek_step_ms`, Hoch/Runter zeigt die Leiste.
 - Auf der Zeitleiste springen Links/Rechts ebenfalls, gehalten dreimal so weit. Gesprungen wird erst 450 ms nach dem letzten Druck.

@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { focus, focusFirst, setRoot } from "./nav.js";
-import { button, clock, h, toast, waiting } from "./ui.js";
+import { backButton, button, clock, h, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
 
@@ -15,7 +15,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
   const versionBtn = button("Version", () => openMenu("version"));
   const overlay = h("div");
   const screen = h("section", { class: "screen player show" }, video, overlay,
-    h("div", { class: "osd" }, h("header", {}, heading, sub),
+    h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, button("10 s zurück", () => jump(-1)),
           button("10 s vor", () => jump(1)), tracksBtn, versionBtn, nextBtn))));

@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from . import config
+
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
 FIELDS = "Overview,ProviderIds,Genres"
 
@@ -42,8 +44,8 @@ class Jellyfin:
         self.token = api_key
 
     def auth_header(self, device_id: str = "kino-backend") -> str:
-        return (f'MediaBrowser Client="Kino", Device="Kino", DeviceId="{device_id}", '
-                f'Version="0.3.0", Token="{self.token}"')
+        return (f'MediaBrowser Client="{config.APP_NAME}", Device="{config.APP_NAME}", DeviceId="{device_id}", '
+                f'Version="0.4.0", Token="{self.token}"')
 
     def call(self, method: str, path: str, body: Any = None,
              device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:

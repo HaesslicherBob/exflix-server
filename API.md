@@ -36,7 +36,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/favorites` | `profile_id` | `RowList` |
 | POST `/playback` | `PlaybackRequest` | `Playback` |
 | POST `/progress` | `ProgressRequest` | `ProgressResult` |
-| GET `/status` | | `Status` |
+| GET `/status` | | `Status` (`name` = Name der Oberfläche) |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
 | GET `/avatar/{id}`, `/stream/{id}`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
 

@@ -1,2 +1,2 @@
-"""Kino-Backend: Empfehlungen, Detaildaten, Wiedergabe und Medien-Proxy für Jellyfin."""
-__version__ = "0.3.0"
+"""Empfehlungen, Detaildaten, Wiedergabe und Medien-Proxy für Jellyfin."""
+__version__ = "0.4.0"

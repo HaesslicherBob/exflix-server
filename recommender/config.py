@@ -6,6 +6,9 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Name der Oberfläche, überall angezeigt. Ein enthaltenes „ex“ wird im Schriftzug rot.
+APP_NAME = os.environ.get("APP_NAME", "Exflix").strip()
+
 JELLYFIN_URL = os.environ.get("JELLYFIN_URL", "http://192.168.1.101:8096").rstrip("/")
 JELLYFIN_API_KEY = os.environ.get("JELLYFIN_API_KEY", "").strip()
 

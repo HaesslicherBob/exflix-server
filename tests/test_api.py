@@ -385,3 +385,10 @@ def test_favorites_and_flags(client):
     Fake.writes = []
     assert client.put(f"/api/v1/items/{TWIN}/favorite", json={"profile_id": USER, "on": True}).status_code == 404
     assert Fake.writes == []
+
+
+def test_name_comes_from_one_place(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "APP_NAME", "A & B")
+    assert "<title>A &amp; B</title>" in client.get("/").text
+    assert client.get("/api/v1/status").json()["name"] == "A & B"

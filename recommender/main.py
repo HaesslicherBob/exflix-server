@@ -4,11 +4,12 @@ from __future__ import annotations
 import logging
 import threading
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, config, models as m
@@ -49,7 +50,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         svc.stop()
         await client.aclose()
 
-    app = FastAPI(title="Kino-Backend", version=__version__, lifespan=lifespan)
+    app = FastAPI(title=config.APP_NAME, version=__version__, lifespan=lifespan)
     app.state.service = svc
 
     @app.exception_handler(JellyfinError)
@@ -87,7 +88,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
     @v1.get("/status", tags=["System"])
     def status() -> m.Status:
-        return m.Status(version=__version__, ready=svc.ready, last_refresh=svc.last_refresh,
+        return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=svc.last_refresh,
                         last_error=svc.last_error, index=index.stats(), tmdb=tmdb.enabled)
 
     @v1.get("/profiles", tags=["Profile"])
@@ -265,9 +266,9 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     # ---- Weboberfläche -----------------------------------------------------
 
     @app.get("/", include_in_schema=False)
-    def web() -> FileResponse:
-        return FileResponse(WEB / "index.html",
-                            headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache"})
+    def web() -> HTMLResponse:
+        page = (WEB / "index.html").read_text("utf-8").replace("{{name}}", escape(config.APP_NAME))
+        return HTMLResponse(page, headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache"})
 
     app.mount("/web", WebFiles(directory=WEB, check_dir=False), name="web")
     return app

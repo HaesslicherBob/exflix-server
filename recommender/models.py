@@ -222,6 +222,7 @@ class ProgressResult(BaseModel):
 
 
 class Status(BaseModel):
+    name: str = Field(description="Name der Oberfläche")
     version: str
     ready: bool
     last_refresh: str | None

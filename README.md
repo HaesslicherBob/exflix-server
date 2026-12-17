@@ -1,4 +1,4 @@
-# Kino (jellyfin-netflix)
+# Exflix (jellyfin-netflix)
 
 Streaming-Oberfläche für Jellyfin: ein Backend, das Startseite, Details, Suche und Wiedergabe
 fertig aufbereitet, und eine schlanke Weboberfläche, die nur anzeigt. Die Compose-App für
@@ -51,5 +51,5 @@ Für den lokalen Start muss `data/index_raw.json` vorhanden sein (aus CT 106, `/
 
 ## Umgebungsvariablen
 
-`JELLYFIN_URL`, `JELLYFIN_API_KEY` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`),
+`APP_NAME` (`Exflix`, einzige Stelle für den Namen), `JELLYFIN_URL`, `JELLYFIN_API_KEY` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`),
 `REC_INDEX`, `REC_DATA`, `REC_REFRESH_INTERVAL` (600 Sekunden)

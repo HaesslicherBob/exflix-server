@@ -1,7 +1,7 @@
 services:
   recommender:
     build: .
-    image: jellyfin-netflix:0.3.0
+    image: jellyfin-netflix:0.4.0
     container_name: jellyfin-netflix
     restart: unless-stopped
     env_file: .env

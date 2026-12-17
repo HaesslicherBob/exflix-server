@@ -31,6 +31,8 @@ export function button(label, onclick, props = {}) {
   return h("button", { type: "button", class: primary ? "btn primary" : "btn", onclick, ...rest }, label);
 }
 
+export const backButton = (onclick) => button([h("span", { class: "arrow" }), "Zurück"], onclick, { "data-key": "back" });
+
 export function card(c, { onclick, onfocus, long = false } = {}) {
   const pic = picture(c.images.card, 400, c.title);
   if (c.progress != null) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
