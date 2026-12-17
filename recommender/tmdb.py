@@ -7,6 +7,7 @@ import urllib.request
 from typing import Any
 
 API = "https://api.themoviedb.org/3"
+KINDS = {"movie": "Movie", "tv": "Series"}
 
 
 class Tmdb:
@@ -26,61 +27,30 @@ class Tmdb:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read())
 
-    def trending_ids(self, window: str = "week", limit: int = 40) -> list[str]:
+    def _refs(self, path: str, media: str | None, limit: int) -> list[tuple[str, str]]:
+        """Trefferliste als (Jellyfin-Typ, TMDB-ID). Fehler ergeben eine leere Liste."""
         if not self.enabled:
             return []
         try:
-            data = self._get(f"/trending/all/{window}")
-        except Exception:
+            results = self._get(path).get("results") or []
+        except Exception:  # noqa: BLE001 - TMDB ist optional
             return []
-        ids = []
-        for x in data.get("results") or []:
-            if x.get("media_type") in ("movie", "tv"):
-                ids.append(str(x["id"]))
-                if len(ids) >= limit:
-                    break
-        return ids
+        out = []
+        for x in results:
+            kind = KINDS.get(media or x.get("media_type"))
+            if kind:
+                out.append((kind, str(x["id"])))
+        return out[:limit]
 
-    def popular_ids(self, limit: int = 60) -> list[str]:
-        """Globale Beliebtheit (Filme + Serien), unabhaengig von lokaler Historie."""
-        if not self.enabled:
-            return []
-        ids: list[str] = []
-        try:
-            for media in ("movie", "tv"):
-                data = self._get(f"/{media}/popular")
-                for x in data.get("results") or []:
-                    ids.append(str(x["id"]))
-                    if len(ids) >= limit:
-                        return ids
-        except Exception:
-            pass
-        return ids
+    def trending(self) -> list[tuple[str, str]]:
+        return self._refs("/trending/movie/week", "movie", 20) + self._refs("/trending/tv/week", "tv", 20)
 
-    def top_rated_ids(self, limit: int = 40) -> list[str]:
-        """Kritisch hoch bewertete Titel (global)."""
-        if not self.enabled:
-            return []
-        ids: list[str] = []
-        try:
-            for media in ("movie", "tv"):
-                data = self._get(f"/{media}/top_rated")
-                for x in data.get("results") or []:
-                    ids.append(str(x["id"]))
-                    if len(ids) >= limit:
-                        return ids
-        except Exception:
-            pass
-        return ids
+    def popular(self) -> list[tuple[str, str]]:
+        return self._refs("/movie/popular", "movie", 20) + self._refs("/tv/popular", "tv", 20)
 
-    def recommendations(self, tmdb_id: str, kind: str, limit: int = 10) -> list[str]:
-        """'Weil du X gesehen hast': TMDB-Empfehlungen zu einem Titel."""
-        if not self.enabled:
-            return []
-        media = "movie" if kind == "movie" else "tv"
-        try:
-            data = self._get(f"/{media}/{tmdb_id}/recommendations")
-        except Exception:
-            return []
-        ids = [str(x["id"]) for x in (data.get("results") or [])][:limit]
-        return ids
+    def top_rated(self) -> list[tuple[str, str]]:
+        return self._refs("/movie/top_rated", "movie", 20) + self._refs("/tv/top_rated", "tv", 20)
+
+    def recommendations(self, kind: str, tmdb_id: str) -> list[tuple[str, str]]:
+        media = "movie" if kind == "Movie" else "tv"
+        return self._refs(f"/{media}/{tmdb_id}/recommendations", media, 20)

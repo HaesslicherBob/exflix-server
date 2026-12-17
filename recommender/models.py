@@ -1,0 +1,165 @@
+"""Antwort- und Anfragemodelle der API v1 (Vorlage für die Kotlin-Datenklassen).
+
+Regeln: IDs sind 32 Hex-Zeichen. Zeiten sind Millisekunden. Bildpfade sind relativ
+zum Server und dürfen um `&w=<Breite>` ergänzt werden. Texte sind anzeigefertig.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Profile(BaseModel):
+    id: str
+    name: str
+    initial: str
+    color: str = Field(description="Avatarfarbe, falls kein Bild vorhanden ist (#RRGGBB)")
+    avatar: str | None = None
+
+
+class Images(BaseModel):
+    card: str | None = Field(None, description="Querformat für Karten")
+    poster: str | None = None
+    backdrop: str | None = None
+    logo: str | None = None
+
+
+class Card(BaseModel):
+    id: str
+    type: Literal["movie", "series", "episode"]
+    title: str
+    subtitle: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
+    overview: str | None = None
+    year: int | None = None
+    meta: list[str] = Field(default_factory=list, description='z. B. ["2003", "2 Std. 18 Min.", "FSK 16", "★ 7,1"]')
+    genres: list[str] = Field(default_factory=list)
+    images: Images = Field(default_factory=Images)
+    runtime_ms: int | None = None
+    position_ms: int = 0
+    progress: float | None = Field(None, description="0–1, nur bei angefangenen Titeln")
+    progress_text: str | None = Field(None, description='z. B. "Noch 43 Min."')
+    played: bool = False
+    play_label: str = "Abspielen"
+
+
+class Row(BaseModel):
+    id: str
+    title: str
+    items: list[Card]
+
+
+class Home(BaseModel):
+    profile_id: str
+    generated_at: str
+    hero: Card | None = None
+    rows: list[Row]
+
+
+class Person(BaseModel):
+    id: str
+    name: str
+    role: str | None = None
+    image: str | None = None
+
+
+class Season(BaseModel):
+    id: str
+    title: str
+    played: bool = False
+
+
+class Detail(Card):
+    tagline: str | None = None
+    facts: list[str] = Field(default_factory=list, description='z. B. ["Regie: …"]')
+    cast: list[Person] = Field(default_factory=list)
+    seasons: list[Season] = Field(default_factory=list)
+    selected_season_id: str | None = None
+    play_item_id: str | None = Field(None, description="Was „Abspielen“ startet (bei Serien die nächste Folge)")
+    play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
+
+
+class Episodes(BaseModel):
+    series_id: str
+    season_id: str
+    items: list[Card]
+    focus_index: int = Field(0, description="Folge, die zuerst den Fokus erhält")
+
+
+class ItemList(BaseModel):
+    items: list[Card]
+    message: str | None = Field(None, description="Hinweis, falls die Liste leer ist")
+
+
+class ClientCaps(BaseModel):
+    """Was das Gerät direkt abspielen kann. Vorgaben passen für jeden Browser."""
+    containers: list[str] = ["mp4", "m4v"]
+    video_codecs: list[str] = ["h264"]
+    audio_codecs: list[str] = ["aac", "mp3"]
+    max_bitrate: int = Field(20_000_000, ge=500_000, le=200_000_000)
+
+
+class PlaybackRequest(BaseModel):
+    item_id: str
+    profile_id: str
+    start_ms: int | None = Field(None, ge=0, description="Leer = dort fortsetzen, wo das Profil aufgehört hat")
+    version_id: str | None = None
+    audio_index: int | None = None
+    subtitle_index: int | None = Field(None, description="-1 = aus")
+    client: ClientCaps = Field(default_factory=ClientCaps)
+
+
+class Track(BaseModel):
+    index: int
+    label: str
+    selected: bool = False
+
+
+class SubtitleTrack(Track):
+    url: str | None = Field(None, description="WebVTT; leer = wird ins Bild eingebrannt (neue Wiedergabe-Anfrage nötig)")
+
+
+class Version(BaseModel):
+    id: str
+    label: str
+    selected: bool = False
+
+
+class Playback(BaseModel):
+    item_id: str
+    session_id: str
+    title: str
+    subtitle: str | None = None
+    mode: Literal["direct", "hls"]
+    url: str
+    start_ms: int
+    duration_ms: int | None = None
+    versions: list[Version]
+    audio_tracks: list[Track]
+    subtitle_tracks: list[SubtitleTrack]
+    next: Card | None = Field(None, description="Nächste Folge")
+    report_interval_ms: int = 10_000
+    seek_step_ms: int = 10_000
+
+
+class ProgressRequest(BaseModel):
+    item_id: str
+    profile_id: str
+    session_id: str | None = None
+    event: Literal["start", "progress", "stop"]
+    position_ms: int | None = Field(None, ge=0, description="Leer = es wurde nichts abgespielt, nur aufräumen")
+    duration_ms: int | None = Field(None, ge=0)
+
+
+class ProgressResult(BaseModel):
+    saved: bool
+    played: bool = False
+
+
+class Status(BaseModel):
+    version: str
+    ready: bool
+    last_refresh: str | None
+    last_error: str | None
+    index: dict
+    tmdb: bool

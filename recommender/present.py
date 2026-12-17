@@ -1,0 +1,149 @@
+"""Macht aus Jellyfin-Rohdaten anzeigefertige Karten. Alle Texte und Regeln liegen hier."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .jellyfin import norm_id
+from .models import Card, Detail, Images, Person, Profile, Season
+
+TICKS_PER_MS = 10_000
+COLORS = ["#c8322b", "#2f6fb3", "#2e8b57", "#c77d1e", "#7d4bb0", "#16859a"]
+TYPES = {"Movie": "movie", "Series": "series", "Episode": "episode"}
+_TAG = re.compile(r"\s*\[(?:tmdb|imdb|tvdb|zap2it)id-[0-9a-zA-Z]+\]\s*")
+
+
+def clean_name(name: str | None, year: int | None = None) -> str:
+    out = _TAG.sub(" ", name or "").strip()
+    if year:
+        out = re.sub(rf"\s*\({year}\)$", "", out)
+    return out or "Ohne Titel"
+
+
+def to_ms(ticks: int | None) -> int | None:
+    return int(ticks // TICKS_PER_MS) if ticks else None
+
+
+def duration_text(ms: int) -> str:
+    minutes = max(1, round(ms / 60_000))
+    h, m = divmod(minutes, 60)
+    if not h:
+        return f"{m} Min."
+    return f"{h} Std. {m} Min." if m else f"{h} Std."
+
+
+def age_text(rating: str | None) -> str | None:
+    """Vereinheitlicht "FSK-16", "DE-16" und "16" zu "FSK 16"; andere Systeme bleiben."""
+    if not rating:
+        return None
+    m = re.fullmatch(r"(?:FSK|DE|GER)?[\s:/-]*(\d{1,2})", rating.strip(), re.I)
+    return f"FSK {int(m.group(1))}" if m else rating.strip()
+
+
+def img(item_id: str, kind: str, tag: str | None = None) -> str:
+    return f"/api/v1/img/{norm_id(item_id)}?type={kind}" + (f"&tag={tag}" if tag else "")
+
+
+def images(it: dict) -> Images:
+    tags, own = it.get("ImageTags") or {}, it.get("BackdropImageTags") or []
+    iid, parent = it["Id"], it.get("ParentBackdropImageTags") or []
+    primary = img(iid, "Primary", tags["Primary"]) if tags.get("Primary") else None
+    thumb = img(iid, "Thumb", tags["Thumb"]) if tags.get("Thumb") else None
+    backdrop = img(iid, "Backdrop", own[0]) if own else None
+    if not backdrop and parent and it.get("ParentBackdropItemId"):
+        backdrop = img(it["ParentBackdropItemId"], "Backdrop", parent[0])
+    logo = img(iid, "Logo", tags["Logo"]) if tags.get("Logo") else None
+    if not logo and it.get("ParentLogoItemId") and it.get("ParentLogoImageTag"):
+        logo = img(it["ParentLogoItemId"], "Logo", it["ParentLogoImageTag"])
+    if it.get("Type") == "Episode":
+        series_tag = it.get("SeriesPrimaryImageTag")
+        poster = img(it["SeriesId"], "Primary", series_tag) if series_tag and it.get("SeriesId") else None
+        return Images(card=primary or thumb or backdrop, poster=poster, backdrop=backdrop or primary, logo=logo)
+    return Images(card=thumb or backdrop or primary, poster=primary, backdrop=backdrop or thumb, logo=logo)
+
+
+def episode_label(it: dict) -> str:
+    s, e = it.get("ParentIndexNumber"), it.get("IndexNumber")
+    name = clean_name(it.get("Name"))
+    number = " ".join(p for p in (f"S{s}" if s is not None else "", f"F{e}" if e is not None else "") if p)
+    return f"{number} · {name}" if number else name
+
+
+def card(it: dict, in_season: bool = False) -> Card:
+    """`in_season`: Folge innerhalb ihrer Staffel, der Folgentitel ist dann die Überschrift."""
+    kind = TYPES.get(it.get("Type") or "", "movie")
+    year, runtime = it.get("ProductionYear"), to_ms(it.get("RunTimeTicks"))
+    ud: dict[str, Any] = it.get("UserData") or {}
+    position = to_ms(ud.get("PlaybackPositionTicks")) or 0
+    title, subtitle = clean_name(it.get("Name"), year), None
+    if kind == "episode":
+        if in_season:
+            number = it.get("IndexNumber")
+            title = f"{number}. {title}" if number is not None else title
+        else:
+            title, subtitle = clean_name(it.get("SeriesName")), episode_label(it)
+
+    meta = [str(year)] if year and not in_season else []
+    if runtime and kind != "series":
+        meta.append(duration_text(runtime))
+    age = age_text(it.get("OfficialRating"))
+    if age:
+        meta.append(age)
+    if it.get("CommunityRating"):
+        meta.append("★ " + f"{it['CommunityRating']:.1f}".replace(".", ","))
+
+    progress = progress_text = None
+    if position and kind != "series":
+        progress = min(1.0, round(position / runtime, 4)) if runtime else 0.0
+        progress_text = f"Noch {duration_text(runtime - position)}" if runtime and runtime > position else "Angefangen"
+    return Card(
+        id=norm_id(it["Id"]), type=kind, title=title, subtitle=subtitle,
+        overview=(it.get("Overview") or "").strip() or None, year=year, meta=meta,
+        genres=it.get("Genres") or [], images=images(it), runtime_ms=runtime,
+        position_ms=position, progress=progress, progress_text=progress_text,
+        played=bool(ud.get("Played")), play_label="Fortsetzen" if position else "Abspielen",
+    )
+
+
+def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
+    base = card(it)
+    people = it.get("People") or []
+    cast = [Person(id=norm_id(p["Id"]), name=p["Name"], role=p.get("Role") or None,
+                   image=img(p["Id"], "Primary", p["PrimaryImageTag"]) if p.get("PrimaryImageTag") else None)
+            for p in people if p.get("Type") in ("Actor", "GuestStar")][:16]
+    facts = []
+    for label, kind in (("Regie", "Director"), ("Drehbuch", "Writer")):
+        names = list(dict.fromkeys(p["Name"] for p in people if p.get("Type") == kind))[:3]
+        if names:
+            facts.append(f"{label}: {', '.join(names)}")
+    if it.get("OriginalTitle") and it["OriginalTitle"] != base.title:
+        facts.append(f"Originaltitel: {it['OriginalTitle']}")
+
+    data = base.model_dump()
+    out = Detail(**data, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast)
+    if base.type != "series":
+        out.play_item_id = base.id
+        return out
+    out.seasons = [Season(id=norm_id(s["Id"]), title=clean_name(s.get("Name")),
+                          played=bool((s.get("UserData") or {}).get("Played"))) for s in seasons]
+    if out.seasons:
+        out.meta.insert(1 if out.year else 0, "1 Staffel" if len(seasons) == 1 else f"{len(seasons)} Staffeln")
+    ids = [s.id for s in out.seasons]
+    if next_episode:
+        ep = card(next_episode)
+        out.play_item_id, out.play_hint = ep.id, ep.subtitle
+        out.position_ms, out.progress, out.progress_text = ep.position_ms, ep.progress, ep.progress_text
+        out.play_label = ep.play_label
+        if next_episode.get("SeasonId"):
+            season = norm_id(next_episode["SeasonId"])
+            out.selected_season_id = season if season in ids else None
+    if not out.selected_season_id and ids:
+        out.selected_season_id = ids[0]
+    return out
+
+
+def profile(index: int, user: dict) -> Profile:
+    uid, tag = norm_id(user["Id"]), user.get("PrimaryImageTag")
+    return Profile(id=uid, name=user["Name"], initial=user["Name"][:1].upper(),
+                   color=COLORS[index % len(COLORS)],
+                   avatar=f"/api/v1/avatar/{uid}?tag={tag}" if tag else None)

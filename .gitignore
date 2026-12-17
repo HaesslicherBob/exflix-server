@@ -2,6 +2,8 @@
 .env.*
 !.env.example
 data/
+screenshots/
+.pytest_cache/
 .venv/
 __pycache__/
 *.pyc

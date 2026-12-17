@@ -1,93 +1,157 @@
-"""Minimaler Jellyfin-API-Client (stdlib, kein externes Dependency).
+"""Jellyfin-API-Client.
 
-Bewusst wie gesehen.py im jellyfin-cross-source-Projekt: urllib + Token aus
-~/.secrets/jellyfin_api_key. Funktioniert direkt gegen 192.168.1.101:8096.
+JSON-Aufrufe laufen synchron (urllib, FastAPI-Threadpool). Medien (Bilder, Videos)
+werden in media.py asynchron durchgereicht. Der API-Key geht ausschließlich als
+Header an Jellyfin und taucht nie in einer URL auf.
 """
 from __future__ import annotations
 
 import json
-import os
+import re
+import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 from typing import Any
 
+_HEX32 = re.compile(r"^[0-9a-f]{32}$")
+FIELDS = "Overview,ProviderIds,Genres"
 
-def _load_key() -> str:
-    """Token aus ~/.secrets/jellyfin_api_key oder Env JELLYFIN_API_KEY."""
-    env = os.environ.get("JELLYFIN_API_KEY", "").strip()
-    if env:
-        return env
-    p = Path.home() / ".secrets" / "jellyfin_api_key"
-    if p.exists():
-        return p.read_text().strip()
-    raise RuntimeError("Kein Jellyfin-API-Key gefunden (Env oder ~/.secrets/jellyfin_api_key)")
+
+def norm_id(value: Any) -> str:
+    """Einheitliche ID-Form: 32 Hex-Zeichen, klein, ohne Bindestriche.
+
+    jellyfin.db liefert `60AA4E84-A5D3-…`, die API `60aa4e84a5d3…`.
+    """
+    out = str(value or "").replace("-", "").strip().lower()
+    if not _HEX32.match(out):
+        raise ValueError("Ungültige ID")
+    return out
+
+
+class JellyfinError(Exception):
+    """Fehler beim Jellyfin-Aufruf (Text enthält nie URL oder Key)."""
+
+    def __init__(self, status: int):
+        super().__init__(f"Jellyfin antwortet mit Status {status}" if status else "Jellyfin nicht erreichbar")
+        self.status = status
 
 
 class Jellyfin:
-    def __init__(self, base_url: str | None = None, api_key: str | None = None):
-        self.base = (base_url or os.environ.get("JELLYFIN_URL", "http://192.168.1.101:8096")).rstrip("/")
-        self.token = api_key or _load_key()
+    def __init__(self, base_url: str, api_key: str):
+        self.base = base_url.rstrip("/")
+        self.token = api_key
 
-    def get(self, path: str, **params: Any) -> Any:
+    def auth_header(self, device_id: str = "kino-backend") -> str:
+        return (f'MediaBrowser Client="Kino", Device="Kino", DeviceId="{device_id}", '
+                f'Version="0.2.0", Token="{self.token}"')
+
+    def call(self, method: str, path: str, body: Any = None,
+             device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:
         url = self.base + path
         clean = {k: v for k, v in params.items() if v is not None}
         if clean:
             url += "?" + urllib.parse.urlencode(clean)
-        req = urllib.request.Request(url)
-        req.add_header("Authorization", 'MediaBrowser Token="%s"' % self.token)
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = resp.read()
-        return json.loads(body) if body.strip() else None
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", self.auth_header(device_id))
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+        except urllib.error.HTTPError as e:
+            raise JellyfinError(e.code) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            raise JellyfinError(0) from None
+        return json.loads(raw) if raw.strip() else None
 
-    # ---- Lesende Helfer ---------------------------------------------------
+    def get(self, path: str, **params: Any) -> Any:
+        return self.call("GET", path, **params)
+
+    def _items(self, path: str, **params: Any) -> list[dict]:
+        return (self.get(path, **params) or {}).get("Items") or []
+
+    # ---- Profile und Titel -------------------------------------------------
 
     def users(self) -> list[dict]:
         return self.get("/Users") or []
 
-    def resume(self, user_id: str, limit: int = 30, fields: str = "ProviderIds,Genres,SeriesName,ProductionYear") -> list[dict]:
-        d = self.get(f"/Users/{user_id}/Items/Resume", Limit=limit, Fields=fields,
-                     MediaTypes="Video")
-        return (d or {}).get("Items") or []
+    def item(self, user_id: str, item_id: str) -> dict:
+        return self.get(f"/Items/{item_id}", userId=user_id)
 
-    def latest(self, limit: int = 30) -> list[dict]:
-        d = self.get("/Items", IncludeItemTypes="Movie,Series", Recursive="true",
-                     SortBy="DateCreated", SortOrder="Descending", Limit=limit,
-                     Fields="ProviderIds,Genres,ProductionYear")
-        return (d or {}).get("Items") or []
+    def items_by_ids(self, user_id: str, ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        for i in range(0, len(ids), 50):
+            for it in self._items("/Items", userId=user_id, ids=",".join(ids[i:i + 50]), Fields=FIELDS):
+                out[norm_id(it["Id"])] = it
+        return out
 
-    def recently_played(self, user_id: str, limit: int = 40) -> list[dict]:
-        d = self.get(f"/Users/{user_id}/Items", Filters="IsPlayed",
-                     SortBy="DatePlayed", SortOrder="Descending", Limit=limit,
-                     Recursive="true", IncludeItemTypes="Movie,Series,Episode",
-                     Fields="ProviderIds,Genres,SeriesName,ProductionYear")
-        return (d or {}).get("Items") or []
+    def resume(self, user_id: str, limit: int = 30) -> list[dict]:
+        return self._items("/UserItems/Resume", userId=user_id, limit=limit,
+                           mediaTypes="Video", fields=FIELDS)
+
+    def recently_played(self, user_id: str, limit: int = 100) -> list[dict]:
+        return self._items("/Items", userId=user_id, Filters="IsPlayed", SortBy="DatePlayed",
+                           SortOrder="Descending", Limit=limit, Recursive="true",
+                           IncludeItemTypes="Movie,Series,Episode", Fields=FIELDS)
+
+    def newest_ids(self, limit: int, tags: list[str] | None = None) -> list[str]:
+        """Neueste Filme und Serien (auf Wunsch nur mit bestimmten Tags), ohne Profil.
+
+        Das Sortieren der ganzen Bibliothek ist teuer. Deshalb eine Abfrage für alle;
+        was ein Profil sehen darf, klärt danach items_by_ids().
+        """
+        items = self._items("/Items", Recursive="true", IncludeItemTypes="Movie,Series", SortBy="DateCreated",
+                            SortOrder="Descending", Limit=limit, EnableTotalRecordCount="false",
+                            EnableUserData="false", EnableImages="false", tags="|".join(tags) if tags else None)
+        return [norm_id(i["Id"]) for i in items]
 
     def favorites(self, user_id: str, limit: int = 30) -> list[dict]:
-        d = self.get(f"/Users/{user_id}/Items", Filters="IsFavorite",
-                     Recursive="true", IncludeItemTypes="Movie,Series",
-                     SortBy="DateCreated", SortOrder="Descending", Limit=limit,
-                     Fields="ProviderIds,Genres,ProductionYear")
-        return (d or {}).get("Items") or []
+        return self._items("/Items", userId=user_id, Filters="IsFavorite", Recursive="true",
+                           IncludeItemTypes="Movie,Series", SortBy="DateCreated",
+                           SortOrder="Descending", Limit=limit, Fields=FIELDS)
 
-    def next_up(self, user_id: str, series_id: str, limit: int = 1) -> list[dict]:
-        """Naechste Episode einer Serie fuer einen Nutzer (fuer Playback)."""
-        d = self.get("/Shows/NextUp", UserId=user_id, SeriesId=series_id,
-                     Limit=limit, Fields="ProviderIds")
-        return (d or {}).get("Items") or []
+    def search(self, user_id: str, query: str, limit: int = 60) -> list[dict]:
+        return self._items("/Items", userId=user_id, searchTerm=query, Recursive="true",
+                           IncludeItemTypes="Movie,Series", Limit=limit, Fields=FIELDS)
 
-    def episodes(self, series_id: str, limit: int = 1) -> list[dict]:
-        """Erste Episode(n) einer Serie (Fallback, wenn kein NextUp existiert)."""
-        d = self.get(f"/Shows/{series_id}/Episodes", Limit=limit,
-                     SortBy="SortName", Fields="ProviderIds")
-        return (d or {}).get("Items") or []
+    def similar(self, user_id: str, item_id: str, limit: int = 24) -> list[dict]:
+        return self._items(f"/Items/{item_id}/Similar", userId=user_id, limit=limit, fields=FIELDS)
 
-    def image_url(self, item_id: str, kind: str = "Primary",
-                  max_width: int = 400) -> str:
-        """Bild-URL fuer ein Item (fuer die App, ohne dass sie den Key kennt)."""
-        return (f"{self.base}/Items/{item_id}/Images/{kind}"
-                f"?api_key={self.token}&maxWidth={max_width}&quality=90")
+    # ---- Serien ------------------------------------------------------------
 
-    def stream_url(self, item_id: str) -> str:
-        """Direkter Stream eines Items (Static = Direktwiedergabe)."""
-        return f"{self.base}/Videos/{item_id}/stream?api_key={self.token}&Static=true"
+    def seasons(self, user_id: str, series_id: str) -> list[dict]:
+        return self._items(f"/Shows/{series_id}/Seasons", userId=user_id)
+
+    def episodes(self, user_id: str, series_id: str, **params: Any) -> list[dict]:
+        return self._items(f"/Shows/{series_id}/Episodes", userId=user_id, fields=FIELDS, **params)
+
+    def next_up(self, user_id: str, series_id: str) -> dict | None:
+        """Nächste Folge für den Nutzer, sonst die erste reguläre Folge.
+
+        Specials und Trailer (Staffel 0 oder ohne Nummer) kommen nur, wenn es nichts anderes gibt.
+        """
+        found = self._items("/Shows/NextUp", userId=user_id, seriesId=series_id, limit=1, fields=FIELDS)
+        if found and found[0].get("ParentIndexNumber"):
+            return found[0]
+        regular = self.episodes(user_id, series_id, season=1, limit=1)
+        return (regular or found or self.episodes(user_id, series_id, limit=1) or [None])[0]
+
+    def episode_after(self, user_id: str, episode: dict) -> dict | None:
+        series = episode.get("SeriesId")
+        if not series:
+            return None
+        items = self.episodes(user_id, norm_id(series), startItemId=norm_id(episode["Id"]), limit=2)
+        return items[1] if len(items) > 1 else None
+
+    # ---- Wiedergabe --------------------------------------------------------
+
+    def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
+        return self.call("POST", f"/Items/{item_id}/PlaybackInfo", body=body,
+                         device_id=device_id, timeout=45, userId=user_id) or {}
+
+    def user_data(self, user_id: str, item_id: str) -> dict:
+        return self.get(f"/UserItems/{item_id}/UserData", userId=user_id) or {}
+
+    def save_user_data(self, user_id: str, item_id: str, data: dict) -> None:
+        self.call("POST", f"/UserItems/{item_id}/UserData", body=data, userId=user_id)

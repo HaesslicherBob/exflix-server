@@ -1,0 +1,228 @@
+import { api } from "./api.js";
+import { focus, focusFirst, setRoot } from "./nav.js";
+import { button, clock, h, toast, waiting } from "./ui.js";
+
+const HIDE_AFTER = 4000;
+
+export function openPlayer(itemId, { restart, leave, replace }) {
+  const video = h("video", { playsinline: true });
+  const heading = h("h1"), sub = h("p", { class: "muted" });
+  const fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
+  const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, fill, knob));
+  const play = button("Pause", () => toggle(), { "data-autofocus": true });
+  const nextBtn = button("Nächste Folge", () => info.next && replace(info.next.id));
+  const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"));
+  const versionBtn = button("Version", () => openMenu("version"));
+  const overlay = h("div");
+  const screen = h("section", { class: "screen player show" }, video, overlay,
+    h("div", { class: "osd" }, h("header", {}, heading, sub),
+      h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
+        h("div", { class: "buttons", "data-nav": "x" }, play, button("10 s zurück", () => jump(-1)),
+          button("10 s vor", () => jump(1)), tracksBtn, versionBtn, nextBtn))));
+
+  let info = null, hls = null, started = false, closed = false, resumeAt = 0;
+  let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false;
+
+  // ---- Laden ---------------------------------------------------------------
+  async function load(choice) {
+    const no = ++loadNo;
+    finish();
+    busy("Wird geladen …");
+    waitTimer = setTimeout(() => busy("Quelle wird geprüft. Beim ersten Mal kann das etwas dauern."), 4000);
+    let data;
+    try {
+      data = await api.playback({ item_id: itemId, ...choice });
+    } catch (e) {
+      clearTimeout(waitTimer);
+      return no === loadNo && !closed && fail(e.message);
+    }
+    clearTimeout(waitTimer);
+    if (closed || no !== loadNo) { // inzwischen verlassen: Transkodierung freigeben
+      return void api.progress({ item_id: data.item_id, session_id: data.session_id, event: "stop" }, true).catch(() => {});
+    }
+    info = data;
+    resumeAt = info.start_ms;
+    started = recovered = false;
+    heading.textContent = info.title;
+    sub.textContent = info.subtitle || "";
+    nextBtn.hidden = !info.next;
+    versionBtn.hidden = info.versions.length < 2;
+    tracksBtn.hidden = info.audio_tracks.length < 2 && !info.subtitle_tracks.length;
+    for (const b of [nextBtn, versionBtn, tracksBtn]) b.disabled = b.hidden, b.style.display = b.hidden ? "none" : "";
+    busy("Wird geladen …");
+    attach();
+    draw();
+  }
+
+  function attach() {
+    const at = resumeAt / 1000;
+    if (info.mode === "hls" && window.Hls && Hls.isSupported()) {
+      hls = new Hls({ startPosition: at, maxBufferLength: 30, backBufferLength: 30, fragLoadPolicy: { default: {
+        maxTimeToFirstByteMs: 60000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+        errorRetry: { maxNumRetry: 4, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); }
+        else fail("Die Wiedergabe ist fehlgeschlagen.");
+      });
+      hls.loadSource(info.url);
+      hls.attachMedia(video);
+    } else {
+      video.src = info.url;
+      video.addEventListener("loadedmetadata", () => { if (at) video.currentTime = at; }, { once: true });
+    }
+    video.play().catch((e) => { if (e.name === "NotAllowedError") { overlay.replaceChildren(); draw(); show(); } });
+  }
+
+  function finish() {
+    clearInterval(reportTimer);
+    if (info) report("stop", true);
+    if (hls) hls.destroy();
+    hls = info = null;
+    video.querySelectorAll("track").forEach((t) => t.remove());
+    video.removeAttribute("src");
+    video.load();
+  }
+
+  // ---- Fortschritt ---------------------------------------------------------
+  const position = () => (started ? video.currentTime * 1000 : resumeAt);
+  const duration = () => info?.duration_ms || (isFinite(video.duration) ? video.duration * 1000 : 0);
+
+  function report(event, last = false) {
+    api.progress({ item_id: info.item_id, session_id: info.session_id, event,
+      position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last).catch(() => {});
+  }
+
+  // ---- Anzeige -------------------------------------------------------------
+  function busy(text) { overlay.replaceChildren(text ? waiting(text) : ""); }
+
+  function fail(text) {
+    finish();
+    overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Das hat nicht geklappt"),
+      h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, text),
+      h("div", { class: "buttons", "data-nav": "x" }, button("Erneut versuchen", () => load({ start_ms: Math.round(resumeAt) || null })), button("Zurück", leave))));
+    focusFirst();
+  }
+
+  function draw() {
+    const at = target ?? position(), all = duration();
+    const share = all ? Math.min(100, (at / all) * 100) : 0;
+    fill.style.width = knob.style.left = `${share}%`;
+    now.textContent = clock(at);
+    total.textContent = all ? clock(all) : "";
+    play.textContent = video.paused ? "Weiter" : "Pause";
+  }
+
+  function show() {
+    screen.classList.add("show");
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (!video.paused && !screen.querySelector("[data-modal]")) screen.classList.remove("show");
+    }, HIDE_AFTER);
+  }
+
+  function toggle() { video.paused ? video.play().catch(() => {}) : video.pause(); show(); }
+
+  function jump(dir, fast = false) {
+    if (!info || !started) return;
+    const step = info.seek_step_ms * (fast ? 3 : 1);
+    target = Math.min(Math.max(0, (target ?? position()) + dir * step), Math.max(0, duration() - 3000));
+    draw();
+    show();
+    clearTimeout(seekTimer);
+    seekTimer = setTimeout(() => { video.currentTime = target / 1000; target = null; }, 450); // erst springen, wenn Ruhe ist
+  }
+
+  // ---- Menüs ---------------------------------------------------------------
+  function openMenu(kind) {
+    const at = () => ({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id });
+    const audio = () => info.audio_tracks.find((t) => t.selected)?.index;
+    const burned = () => info.subtitle_tracks.find((t) => t.selected && !t.url)?.index;
+    const option = (t, pick) => button(t.label, () => { closeMenu(); pick(); }, { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected });
+    const parts = kind === "version"
+      ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => load({ start_ms: at().start_ms, version_id: v.id })))]
+      : [h("h2", {}, "Ton"), info.audio_tracks.map((t) => option(t, () => load({ ...at(), audio_index: t.index, subtitle_index: burned() ?? null }))),
+        h("h2", { style: { marginTop: "1.4rem" } }, "Untertitel"),
+        option({ label: "Aus", selected: !info.subtitle_tracks.some((t) => t.selected) }, () => subtitles(null, at(), audio())),
+        info.subtitle_tracks.map((t) => option(t, () => subtitles(t, at(), audio())))];
+    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, parts.flat()));
+    focusFirst();
+    show();
+  }
+  function closeMenu() { overlay.replaceChildren(); focus(play); show(); }
+
+  function subtitles(track, at, audio_index) {
+    const wasBurned = info.subtitle_tracks.some((t) => t.selected && !t.url);
+    if (wasBurned || (track && !track.url)) return load({ ...at, audio_index, subtitle_index: track ? track.index : -1 });
+    video.querySelectorAll("track").forEach((t) => t.remove());
+    info.subtitle_tracks.forEach((t) => { t.selected = t === track; });
+    if (!track) return;
+    const el = h("track", { kind: "subtitles", label: track.label, src: track.url, default: true });
+    el.onerror = () => toast("Untertitel konnten nicht geladen werden");
+    video.append(el);
+    el.track.mode = "showing";
+  }
+
+  // ---- Ereignisse ----------------------------------------------------------
+  video.addEventListener("playing", () => {
+    if (!info) return;
+    if (!screen.querySelector("[data-modal]")) busy("");
+    if (!started) {
+      started = true;
+      report("start");
+      clearInterval(reportTimer);
+      reportTimer = setInterval(() => { if (!video.paused) report("progress"); }, info.report_interval_ms);
+    }
+    draw();
+    show();
+  });
+  video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")); });
+  video.addEventListener("pause", () => { if (info && started) { report("progress"); draw(); show(); } });
+  video.addEventListener("timeupdate", () => { if (info && target == null) draw(); });
+  video.addEventListener("error", () => { if (info && !hls) fail("Dieses Format kann hier nicht abgespielt werden."); });
+  video.addEventListener("ended", () => { if (info?.next) { toast("Nächste Folge"); replace(info.next.id); } else leave(); });
+  video.addEventListener("click", toggle);
+  screen.addEventListener("pointermove", (e) => { if (e.movementX || e.movementY) show(); });
+  seek.addEventListener("click", (e) => {
+    if (!e.detail) return toggle(); // Enter auf der Leiste
+    const box = seek.getBoundingClientRect();
+    if (started) video.currentTime = (duration() / 1000) * Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+  });
+
+  screen.onKey = (e) => {
+    const modal = screen.querySelector("[data-modal]"), visible = screen.classList.contains("show");
+    const media = { MediaPlayPause: toggle, MediaPlay: toggle, MediaPause: toggle, MediaStop: leave,
+      MediaFastForward: () => jump(1, true), MediaRewind: () => jump(-1, true), MediaTrackNext: () => info?.next && replace(info.next.id) };
+    if (media[e.key]) return media[e.key](), true;
+    if (["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key)) {
+      return modal && modal.classList.contains("menu") ? closeMenu() : leave(), true;
+    }
+    if (modal) return false;
+    if (e.key === " ") return toggle(), true;
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (side && (!visible || document.activeElement === seek)) {
+      focus(seek);
+      return jump(side, e.repeat), true;
+    }
+    if (!visible) {
+      if (e.key === "Enter") return focus(play), toggle(), true;
+      if (e.key.startsWith("Arrow")) return focus(play), show(), true;
+    }
+    show();
+    return false;
+  };
+
+  const onHide = () => { if (info && started) report("stop", true); };
+  window.addEventListener("pagehide", onHide);
+
+  return {
+    screen,
+    open() { setRoot(screen); focusFirst(); load(restart ? { start_ms: 0 } : {}); },
+    close() {
+      closed = true;
+      window.removeEventListener("pagehide", onHide);
+      for (const t of [hideTimer, seekTimer, waitTimer]) clearTimeout(t);
+      finish();
+    },
+  };
+}

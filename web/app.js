@@ -1,0 +1,257 @@
+import { api, session } from "./api.js";
+import { focus, focusFirst, setBack, setRoot } from "./nav.js";
+import { openPlayer } from "./player.js";
+import { button, card, h, meta, person, row, sized, title, toast, waiting } from "./ui.js";
+
+const HERO_DELAY = 400;
+const screens = document.getElementById("screens");
+const kept = {};                 // Start und Suche bleiben im Speicher, damit „Zurück“ sofort da ist
+const remembered = new Map();    // Adresse -> data-key des letzten Fokus
+let current = null, renderNo = 0;
+
+// ---- Adressen ---------------------------------------------------------------
+const depth = () => (history.state && history.state.depth) || 0;
+function go(hash, replace = false) {
+  remember();
+  const state = { depth: replace ? depth() : depth() + 1 };
+  history[replace ? "replaceState" : "pushState"](state, "", hash);
+  render();
+}
+function back() {
+  if (current?.name === "home") return focus(current.el.querySelector("[data-home]"));
+  if (current?.name === "profiles" && !session.profile) return;
+  if (depth()) { remember(); history.back(); } else go("#/", true);
+}
+const remember = () => {
+  const key = document.activeElement?.dataset?.key;
+  if (current && key) remembered.set(current.hash, key);
+};
+setBack(back);
+window.addEventListener("popstate", render);
+
+function mount(name, el, close) {
+  if (current) {
+    current.close?.();
+    if (Object.values(kept).includes(current.el)) current.el.hidden = true;
+    else current.el.remove();
+  }
+  el.hidden = false;
+  if (!el.isConnected) screens.append(el);
+  current = { name, el, close, hash: location.hash };
+  setRoot(el);
+}
+function refocus() {
+  const key = remembered.get(location.hash);
+  const el = key && current.el.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  el ? focus(el, true) : focusFirst();
+}
+const message = (text, action) => h("section", { class: "screen center" }, h("h1", {}, text),
+  h("div", { class: "buttons", "data-nav": "x", style: { marginTop: "2rem" } }, action));
+
+async function render() {
+  const no = ++renderNo;
+  const [, page, id] = location.hash.split("?")[0].split("/");
+  const fresh = () => no === renderNo;
+  try {
+    if (!session.profile || page === "profil") return await showProfiles(fresh);
+    if (page === "titel" && id) return await showDetail(id, fresh);
+    if (page === "spielen" && id) return showPlayer(id);
+    if (page === "suche") return showSearch();
+    return await showHome(fresh);
+  } catch (e) {
+    if (!fresh()) return;
+    mount("error", message(e.message, [button("Erneut versuchen", render), button("Zur Startseite", () => go("#/", true))]));
+    focusFirst();
+  }
+}
+
+// ---- Profile ----------------------------------------------------------------
+async function showProfiles(fresh) {
+  const list = await api.profiles();
+  if (!fresh()) return;
+  mount("profiles", h("section", { class: "screen center profiles" }, h("h1", {}, "Wer schaut?"),
+    h("div", { class: "list", "data-nav": "x" }, list.map((p) => h("button", {
+      type: "button", class: "profile", "data-autofocus": p.id === session.profile?.id, onclick: () => choose(p) },
+      h("span", { style: { background: p.color } }, p.avatar ? h("img", { src: p.avatar, alt: "" }) : p.initial), p.name)))));
+  focusFirst();
+}
+function choose(p) {
+  session.profile = p;
+  localStorage.setItem("kino.profil", JSON.stringify(p));
+  for (const k of Object.keys(kept)) { kept[k].remove(); delete kept[k]; }
+  remembered.clear();
+  go("#/", true);
+}
+
+// ---- Gemeinsames ------------------------------------------------------------
+const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, "Kino"),
+  button("Start", () => go("#/"), { "data-home": true, "aria-pressed": String(active === "home") }),
+  button("Suche", () => go("#/suche"), { "aria-pressed": String(active === "search") }),
+  button(session.profile.name, () => go("#/profil"), { "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
+const open = (c) => go(`#/titel/${c.id}`);
+const play = (id, restart) => go(`#/spielen/${id}${restart ? "?neu" : ""}`);
+
+function backdrop() {
+  const el = h("div", { class: "backdrop" });
+  let no = 0;
+  el.show = (path) => {
+    const mine = ++no;
+    const old = [...el.children];
+    const swap = (img) => {
+      if (mine !== no) return;
+      old.forEach((o) => { o.classList.remove("on"); setTimeout(() => o.remove(), 500); });
+      if (img) { el.append(img); requestAnimationFrame(() => requestAnimationFrame(() => img.classList.add("on"))); }
+    };
+    if (!path) return swap(null);
+    const img = h("img", { alt: "", decoding: "async" });
+    img.onload = () => swap(img);
+    img.onerror = () => swap(null);
+    img.src = sized(path, 1280);
+  };
+  return el;
+}
+
+// ---- Start ------------------------------------------------------------------
+async function showHome(fresh) {
+  if (kept.home) {
+    mount("home", kept.home);
+    refocus();
+    return refreshHome();
+  }
+  mount("loading", h("section", { class: "screen" }, waiting("Startseite wird geladen …")));
+  let data;
+  while (!data) {
+    try { data = await api.home(); } catch (e) {
+      if (e.status !== 503) throw e;
+      if (!fresh()) return;
+      mount("loading", h("section", { class: "screen" }, waiting(`${e.message} …`)));
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    if (!fresh()) return;
+  }
+  kept.home = buildHome(data);
+  mount("home", kept.home);
+  refocus();
+}
+
+function buildHome(data) {
+  const bg = backdrop(), hero = h("div", { class: "hero" }), rows = h("div", { class: "rows scroll", "data-align": "start" });
+  let shown = null, timer;
+  const setHero = (c) => {
+    if (!c || c.id === shown) return;
+    shown = c.id;
+    bg.show(c.images.backdrop);
+    hero.replaceChildren(title(c), meta([c.subtitle, ...c.meta, c.progress_text].filter(Boolean)),
+      h("p", { class: "clamp" }, c.overview || ""),
+      h("div", { class: "buttons", "data-nav": "x" },
+        button(c.play_label, () => play(c.id), { primary: true, "data-key": "hero-play", "data-autofocus": true }),
+        button("Mehr Infos", () => open(c), { "data-key": "hero-info" })));
+  };
+  const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
+  const fill = (d) => {
+    rows.replaceChildren(...d.rows.map((r) => row(r.title, r.items.map((c) =>
+      card(c, { onclick: () => open(c), onfocus: () => follow(c) })))), h("div", { class: "end" }));
+  };
+  setHero(data.hero);
+  fill(data);
+  const el = h("section", { class: "screen" }, bg, navBar("home"), hero, rows);
+  el.stamp = signature(data);
+  el.update = (d) => { // nur neu zeichnen, wenn sich etwas geändert hat
+    if (signature(d) === el.stamp) return;
+    el.stamp = signature(d);
+    const key = document.activeElement?.dataset?.key, inRows = rows.contains(document.activeElement);
+    fill(d);
+    if (inRows && current.el === el) {
+      const again = rows.querySelector(`[data-key="${CSS.escape(key || "")}"]`);
+      again ? focus(again, true) : focusFirst();
+    }
+  };
+  return el;
+}
+const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played])]));
+async function refreshHome() {
+  const el = kept.home;
+  try { const d = await api.home(); if (kept.home === el) el.update(d); } catch { /* alte Zeilen bleiben stehen */ }
+}
+
+// ---- Detail -----------------------------------------------------------------
+async function showDetail(id, fresh) {
+  if (current?.name !== "detail") mount("loading", h("section", { class: "screen" }, waiting("")));
+  const d = await api.item(id);
+  if (!fresh()) return;
+  const bg = backdrop(), below = h("div"), eps = h("div");
+  bg.show(d.images.backdrop);
+  const actions = h("div", { class: "buttons", "data-nav": "x" },
+    d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, "data-key": "play", "data-autofocus": true }),
+    d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { "data-key": "restart" }),
+    button("Zurück", back, { "data-key": "back" }));
+  const el = h("section", { class: "screen detail scroll" }, bg,
+    h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
+      h("p", { class: "clamp", style: { marginTop: ".8rem" } }, d.overview || "Keine Beschreibung vorhanden."),
+      d.facts.map((f) => h("p", { class: "muted" }, f)),
+      d.progress != null && h("div", { class: "wide" }, h("i", { style: { width: `${d.progress * 100}%` } })),
+      (d.play_hint || d.progress_text) && h("p", { class: "muted", style: { marginTop: ".6rem" } }, [d.play_hint, d.progress_text].filter(Boolean).join(" · ")),
+      actions), eps, below, h("div", { class: "end" }));
+  mount("detail", el);
+
+  let seasonNo = 0;
+  const showSeason = async (season, buttons) => {
+    const no = ++seasonNo;
+    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === season)));
+    const list = await api.episodes(d.id, season);
+    if (no !== seasonNo || current?.el !== el) return;
+    const line = row(null, list.items.map((c) => card(c, { long: true, onclick: () => play(c.id) })), "episodes");
+    eps.querySelector(".episodes")?.remove();
+    eps.append(line);
+    const first = line.querySelectorAll(".card")[list.focus_index];
+    if (first && list.focus_index) first.closest(".track").scrollLeft = first.offsetLeft - line.querySelector(".card").offsetLeft;
+  };
+  let seasonReady;
+  if (d.seasons.length) {
+    const buttons = d.seasons.map((s) => button(s.title, () => showSeason(s.id, buttons).catch((e) => toast(e.message)), { "data-key": s.id }));
+    eps.append(h("div", { class: "seasons", "data-nav": "x" }, buttons));
+    seasonReady = showSeason(d.selected_season_id, buttons).catch((e) => toast(e.message));
+  }
+  if (d.cast.length) below.append(row("Besetzung", d.cast.map(person)));
+  focusFirst();
+  await seasonReady;
+  if (fresh() && remembered.has(location.hash)) refocus();
+  api.similar(d.id).then((s) => {
+    if (s.items.length) below.append(row("Ähnliche Titel", s.items.map((c) => card(c, { onclick: () => open(c) }))));
+  }).catch(() => {});
+}
+
+// ---- Suche ------------------------------------------------------------------
+function showSearch() {
+  if (!kept.search) {
+    const grid = h("div", { class: "grid", "data-nav": "grid" }), note = h("p", { class: "muted", style: { padding: "0 var(--safe-x)" } });
+    let timer, no = 0;
+    const run = async (q) => {
+      const mine = ++no;
+      try {
+        const res = await api.search(q);
+        if (mine !== no) return;
+        note.textContent = res.message || "";
+        grid.replaceChildren(...res.items.map((c) => card(c, { onclick: () => open(c) })));
+      } catch (e) { if (mine === no) note.textContent = e.message; }
+    };
+    const input = h("input", { type: "search", placeholder: "Film oder Serie suchen", "aria-label": "Film oder Serie suchen",
+      autocomplete: "off", "data-autofocus": true, "data-key": "q", oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => run(e.target.value), 350); } });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(timer); run(input.value); } });
+    kept.search = h("section", { class: "screen search scroll" }, navBar("search"),
+      h("div", { class: "head", "data-nav": "x", "data-block": true }, input), note, grid);
+  }
+  mount("search", kept.search);
+  refocus();
+}
+
+// ---- Player -----------------------------------------------------------------
+function showPlayer(id) {
+  const player = openPlayer(id, { restart: location.hash.endsWith("?neu"), leave: back, replace: (next) => go(`#/spielen/${next}`, true) });
+  mount("player", player.screen, () => player.close());
+  player.open();
+}
+
+// ---- Los --------------------------------------------------------------------
+try { session.profile = JSON.parse(localStorage.getItem("kino.profil")); } catch { /* Profilauswahl zeigen */ }
+render();
