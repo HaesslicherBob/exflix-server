@@ -20,3 +20,8 @@ TMDB_LANGUAGE = os.environ.get("TMDB_LANGUAGE", "de-DE")
 
 # Intervall (Sekunden), in dem alle Zeilen neu berechnet werden
 REFRESH_INTERVAL = int(os.environ.get("REC_REFRESH_INTERVAL", "600"))
+
+# Nutzerdaten: "jellyfin" (nur Jellyfin) oder "both" (Jellyfin und eigene Tabelle `exflix.db`, gelesen wird noch aus Jellyfin)
+USERDATA_MODE = os.environ.get("USERDATA_MODE", "jellyfin").strip().lower()
+if USERDATA_MODE not in ("jellyfin", "both"):
+    raise RuntimeError("USERDATA_MODE muss jellyfin oder both sein")

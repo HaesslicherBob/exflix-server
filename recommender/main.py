@@ -22,6 +22,7 @@ from .playback import Availability, Unavailable, default_version, describe_versi
 from .present import card, clean_name, detail, distinct_sources, episode_label, flags, profile
 from .recommender import Recommender
 from .service import Service
+from .store import Store
 from .tmdb import Tmdb
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -40,7 +41,8 @@ class WebFiles(StaticFiles):
 
 
 def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
-               catalog_path: Path | None = None) -> FastAPI:
+               catalog_path: Path | None = None, store: Store | None = None) -> FastAPI:
+    """`store`: eigene Nutzerdaten. Gesetzt schreibt der Server jede Änderung zusätzlich dorthin (USERDATA_MODE=both)."""
     catalog = Catalog(jf, catalog_path)
     library = Library(jf, catalog)
     svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
@@ -103,7 +105,11 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
     @v1.get("/profiles", tags=["Profile"])
     def profiles() -> list[m.Profile]:
-        return [profile(n, u) for n, u in enumerate(jf.users())]
+        users = jf.users()
+        if store:
+            for n, u in enumerate(users):
+                store.save_profile(norm_id(u["Id"]), u["Name"], n)
+        return [profile(n, u) for n, u in enumerate(users)]
 
     @v1.get("/home", tags=["Start"], responses={503: {"description": "Startseite wird vorbereitet"}})
     def home(profile_id: str) -> m.Home:
@@ -170,6 +176,8 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     def progress(body: m.ProgressRequest) -> m.ProgressResult:
         iid, uid = item_id(body.item_id), user_id(body.profile_id)
         result = save_progress(jf, body)
+        if store:
+            store.apply_progress(uid, iid, result.saved, result.played, body.position_ms)
         if result.played:
             svc.mark(uid, iid, played=True)  # „Weiterschauen“ wird ohnehin frisch gelesen
         return result
@@ -186,6 +194,8 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         iid, uid = item_id(id), user_id(body.profile_id)
         jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
         jf.set_flag(uid, iid, flag, body.on)
+        if store:
+            (store.set_favorite if flag == "favorite" else store.set_played)(uid, iid, body.on)
         now = card(jf.item(uid, iid))
         svc.mark(uid, iid, favorite=now.favorite, played=now.played)
         refresh_later(uid)
@@ -300,4 +310,5 @@ def app() -> FastAPI:
         raise RuntimeError("JELLYFIN_API_KEY fehlt")
     return create_app(Jellyfin(config.JELLYFIN_URL, config.JELLYFIN_API_KEY), Index(config.INDEX_PATH).load(),
                       Tmdb(config.TMDB_API_KEY, config.TMDB_LANGUAGE), config.REFRESH_INTERVAL,
-                      config.DATA_DIR / "catalog.json")
+                      config.DATA_DIR / "catalog.json",
+                      Store(config.DATA_DIR / "exflix.db") if config.USERDATA_MODE == "both" else None)

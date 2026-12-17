@@ -52,4 +52,4 @@ Für den lokalen Start muss `data/index_raw.json` vorhanden sein (aus CT 106, `/
 ## Umgebungsvariablen
 
 `APP_NAME` (`Exflix`, einzige Stelle für den Namen), `JELLYFIN_URL`, `JELLYFIN_API_KEY` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`),
-`REC_INDEX`, `REC_DATA`, `REC_REFRESH_INTERVAL` (600 Sekunden)
+`REC_INDEX`, `REC_DATA`, `REC_REFRESH_INTERVAL` (600 Sekunden), `USERDATA_MODE` (`jellyfin` oder `both`: zusätzlich Nutzerdaten in `exflix.db`, siehe `docs/abloesung`)

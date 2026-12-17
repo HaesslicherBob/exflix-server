@@ -19,4 +19,4 @@
 - `docs/KATALOG.md` + `schema.sql` + Generator committed; Markus hat den Entwurf gesehen
 
 ## Ergebnis
-(leer, nach der Sitzung ausfüllen: Zahlen, Version, offene Punkte)
+2026-12-18: `KATALOG.md` (3 Entscheidungen mit Empfehlung, Schnittstellenvertrag), `schema-katalog.sql`, `tests/test_schema_katalog.py` (lädt, idempotent, FTS5, Indizes, Eindeutigkeit). Generator: `ergebnisse/sqlite-lasttest.py`. Offen: Markus bestätigt Entscheidung 1 (HTTP statt gemeinsamer Datei).
