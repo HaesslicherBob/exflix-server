@@ -3,7 +3,7 @@ services:
     build:
       context: .
       network: host  # beim Bauen erreicht das Docker-Netz den IPv6-Namensserver von CT 106 nicht
-    image: jellyfin-netflix:0.4.1
+    image: jellyfin-netflix:0.4.2
     container_name: jellyfin-netflix
     restart: unless-stopped
     env_file: .env
