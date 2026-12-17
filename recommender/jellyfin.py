@@ -45,7 +45,7 @@ class Jellyfin:
 
     def auth_header(self, device_id: str = "kino-backend") -> str:
         return (f'MediaBrowser Client="{config.APP_NAME}", Device="{config.APP_NAME}", DeviceId="{device_id}", '
-                f'Version="0.4.2", Token="{self.token}"')
+                f'Version="0.5.0", Token="{self.token}"')
 
     def call(self, method: str, path: str, body: Any = None,
              device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:

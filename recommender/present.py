@@ -154,3 +154,45 @@ def profile(index: int, user: dict) -> Profile:
     return Profile(id=uid, name=user["Name"], initial=user["Name"][:1].upper(),
                    color=COLORS[index % len(COLORS)],
                    avatar=f"/api/v1/avatar/{uid}?tag={tag}" if tag else None)
+
+
+# ---- Fassungen eines Titels ----------------------------------------------------
+
+def streams_of(source: dict, kind: str) -> list[dict]:
+    return [s for s in source.get("MediaStreams") or [] if s.get("Type") == kind]
+
+
+def is_4k(source: dict) -> bool:
+    video = streams_of(source, "Video")
+    if video:
+        return (video[0].get("Width") or 0) >= 3200
+    return bool(re.search(r"\b4K\b", source.get("Name") or "", re.I))
+
+
+def distinct_sources(sources: list[dict]) -> list[dict]:
+    """Jede Adresse nur einmal: In alten Ordnern liegt dieselbe Quelle mehrfach."""
+    out: dict[str, dict] = {}
+    for s in sources:
+        out.setdefault(s.get("Path") or s["Id"], s)
+    return list(out.values())
+
+
+def version_labels(sources: list[dict]) -> list[str]:
+    """„Stream · 4K · HDR“ statt Dateiname. Gleiche Namen werden nummeriert."""
+    labels: list[str] = []
+    for n, s in enumerate(sources):
+        name = re.sub(r"^.*\[tmdbid-\d+\](?: - )?", "", s.get("Name") or "")
+        name = re.sub(r"\b4K\b", "", name, flags=re.I).strip()
+        name = re.sub(r"^\d+\s+(?=\D)|(?<=\D)\s+\d+$|^\d+$", "", name).strip()  # Rangnummer des Dateinamens
+        video = streams_of(s, "Video")
+        width, kind = (video[0].get("Width") or 0, video[0].get("VideoRangeType") or "") if video else (0, "")
+        size = "4K" if is_4k(s) else "Full HD" if width >= 1800 else "HD" if width >= 1200 else "SD" if width else ""
+        hdr = "Dolby Vision" if kind.startswith("DOVI") else "HDR" if kind.startswith(("HDR", "HLG")) else ""
+        label = " · ".join(x for x in (name, size, hdr) if x) or f"Version {n + 1}"
+        labels.append(label)
+    seen: dict[str, int] = {}
+    out = []
+    for label in labels:
+        seen[label] = seen.get(label, 0) + 1
+        out.append(f"{label} ({seen[label]})" if labels.count(label) > 1 else label)
+    return out

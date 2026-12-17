@@ -51,7 +51,9 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
   Ausnahme „Status“: alle gewählten müssen zutreffen.
 - `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort), es sind tausende.
 - Filter „library“: danach `/options?library_id=` neu laden, weil Genres, Jahre und Freigaben andere sind.
-  Ohne Vorgabe gilt die Bibliothek mit den meisten sichtbaren Titeln.
+  Ohne Vorgabe gilt die größte eingeschaltete Bibliothek. Eine in Jellyfin abgeschaltete bleibt wählbar.
+- Filter „hdr“ (`any`, `dv`) und `quality:4k`: kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil Jellyfin
+  nicht nach HDR filtern kann. HDR ist nur bei Titeln bekannt, die Jellyfin schon einmal geprüft hat.
 - Blättern: `start` = `next_start` der letzten Antwort, bis es leer ist. „Zufällig“ liefert höchstens 300 Titel;
   eine neue Anfrage mit `start=0` mischt neu.
 
@@ -94,7 +96,8 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 @Serializable data class Flags(val favorite: Boolean, val favorite_label: String, val played: Boolean, val played_label: String)
 
 @Serializable data class ClientCaps(val containers: List<String>, val video_codecs: List<String>, val audio_codecs: List<String>, val max_bitrate: Int,
-    val hls_container: String = "ts" /* ExoPlayer lehnt Jellyfins mp4-Stücke ab */)
+    val hls_container: String = "ts" /* ExoPlayer lehnt Jellyfins mp4-Stücke ab */,
+    val reads_tracks: Boolean = true /* Spuren selbst lesen: Antwort sofort, Spurlisten evtl. leer */)
 @Serializable data class PlaybackRequest(
     val item_id: String, val profile_id: String, val start_ms: Long? = null, val version_id: String? = null,
     val audio_index: Int? = null, val subtitle_index: Int? = null, val client: ClientCaps)

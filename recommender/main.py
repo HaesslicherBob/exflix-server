@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, config, models as m
 from .index import Index, split_genres
 from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .catalog import Catalog
 from .library import BadFilter, Library, distinct
 from .media import build_router, item_id
 from .playback import open_playback, save_progress
@@ -38,15 +39,19 @@ class WebFiles(StaticFiles):
         return response
 
 
-def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 600) -> FastAPI:
-    library = Library(jf)
+def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
+               catalog_path: Path | None = None) -> FastAPI:
+    catalog = Catalog(jf, catalog_path)
+    library = Library(jf, catalog)
     svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
     media, client = build_router(jf)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         svc.start()
+        catalog.start()
         yield
+        catalog.stop()
         svc.stop()
         await client.aclose()
 
@@ -277,4 +282,5 @@ def app() -> FastAPI:
     if not config.JELLYFIN_API_KEY:
         raise RuntimeError("JELLYFIN_API_KEY fehlt")
     return create_app(Jellyfin(config.JELLYFIN_URL, config.JELLYFIN_API_KEY), Index(config.INDEX_PATH).load(),
-                      Tmdb(config.TMDB_API_KEY, config.TMDB_LANGUAGE), config.REFRESH_INTERVAL)
+                      Tmdb(config.TMDB_API_KEY, config.TMDB_LANGUAGE), config.REFRESH_INTERVAL,
+                      config.DATA_DIR / "catalog.json")

@@ -14,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from typing import Any, Callable
 
-from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .catalog import Catalog
+from .jellyfin import FIELDS, Jellyfin, JellyfinError, norm_id
 from .models import Browse, Card, Filter, LibraryOptions, LibraryPage, Option, Row, Sort
 from .present import age_text, card
 
@@ -32,9 +33,21 @@ SORTS = [  # id, Text, Jellyfin-Feld, Standardrichtung, nur für
     ("plays", "Wie oft gesehen", "PlayCount", "desc", None),
     ("random", "Zufällig", "Random", "asc", None),
 ]
+def _seen(key: str) -> Callable[[dict], Any]:
+    return lambda i: (i.get("UserData") or {}).get(key)
+
+
+LOCAL_SORT: dict[str, Callable[[dict], Any]] = {
+    "added": lambda i: i.get("DateCreated"), "released": lambda i: i.get("PremiereDate"), "rating": lambda i: i.get("CommunityRating"),
+    "critics": lambda i: i.get("CriticRating"), "runtime": lambda i: i.get("RunTimeTicks"),
+    "age": lambda i: _age_order(age_text(i["OfficialRating"]) or i["OfficialRating"]) if i.get("OfficialRating") else None,
+    "played": _seen("LastPlayedDate"), "plays": _seen("PlayCount"),
+}
+IDS_PER_CALL = 150  # mehr passt nicht in eine Adresse
 STATUS = {"unplayed": ("Ungesehen", "IsUnplayed"), "played": ("Gesehen", "IsPlayed"),
           "resumable": ("Angefangen", "IsResumable"), "favorite": ("Favoriten", "IsFavorite")}
-QUALITY = {"4k": ("4K", {"is4K": "true"}), "hd": ("HD und besser", {"isHd": "true"}), "sd": ("SD", {"isHd": "false"})}
+QUALITY = {"4k": ("4K", {"traits": ["4k"]}), "hd": ("HD und besser", {"isHd": "true"}), "sd": ("SD", {"isHd": "false"})}
+HDR = {"any": ("HDR (alle Arten)", {"traits": ["hdr"]}), "dv": ("Nur Dolby Vision", {"traits": ["dv"]})}
 EXTRAS = {"subtitles": ("Mit Untertiteln", {"hasSubtitles": "true"})}
 LETTERS = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
 LIST_FILTERS = {"genre": "genres", "age": "officialRatings", "tag": "tags", "studio": "studios"}
@@ -116,15 +129,18 @@ class BadFilter(ValueError):
 
 
 class Library:
-    def __init__(self, jf: Jellyfin):
-        self.jf = jf
+    def __init__(self, jf: Jellyfin, catalog: Catalog | None = None):
+        self.jf, self.catalog = jf, catalog or Catalog(jf)
         self.cache = Cache()
         self.pool = ThreadPoolExecutor(6, thread_name_prefix="library")
 
     # ---- Bibliotheken ------------------------------------------------------
 
     def _folders(self, uid: str, kind: str) -> list[dict]:
-        """Bibliotheken dieser Art, in denen das Profil etwas sieht, größte zuerst.
+        """Bibliotheken dieser Art, in denen das Profil etwas sieht, die benutzte zuerst.
+
+        Das ist die größte eingeschaltete. Eine abgeschaltete kommt nur dann vorn, wenn keine
+        eingeschaltete annähernd so viel enthält, etwa solange die neue noch eingelesen wird.
 
         Gezählt wird mit Profil: ohne nennt Jellyfin für manche Bibliotheken falsche Zahlen.
         """
@@ -137,8 +153,10 @@ class Library:
                     fid = norm_id(f["ItemId"])
                     count = self.jf.query(userId=uid, parentId=fid, IncludeItemTypes=item_type, Limit=0)[1]
                     if count:
-                        out.append({"id": fid, "name": f["Name"], "count": count})
-            return sorted(out, key=lambda x: -x["count"])
+                        out.append({"id": fid, "name": f["Name"], "count": count,
+                                    "on": (f.get("LibraryOptions") or {}).get("Enabled", True) is not False})
+            most = max((f["count"] for f in out), default=0)
+            return sorted(out, key=lambda x: (not (x["on"] and x["count"] * 2 >= most), -x["count"]))
 
         users = self.cache.get(("users",), 300, lambda: {norm_id(u["Id"]): u.get("Policy") or {} for u in self.jf.users()})
         policy = users.get(uid) or {}
@@ -286,6 +304,7 @@ class Library:
                    options=opt(("|".join(r), l) for l, r in sorted(ages.items(), key=lambda a: _age_order(a[0])))),
             Filter(id="quality", label="Auflösung", options=opt((k, v[0]) for k, v in QUALITY.items())) if kind == "movies"
             else Filter(id="series_status", label="Serienstatus", options=opt([("Continuing", "Läuft noch"), ("Ended", "Beendet")])),
+            Filter(id="hdr", label="HDR", options=opt((k, v[0]) for k, v in HDR.items()) if kind == "movies" else []),
             Filter(id="audio", label="Sprache", multi=True, options=opt(("|".join(v), l) for l, v in sorted(
                        audio.items(), key=lambda a: (a[0] not in ("Deutsch", "Englisch"), a[0])))),
             Filter(id="extra", label="Extras", multi=True, options=opt((k, v[0]) for k, v in EXTRAS.items())),
@@ -328,6 +347,9 @@ class Library:
         folder, title = self._folder(uid, kind, library), KINDS[kind][2]
         if not folder:
             return LibraryPage(items=[], total=0, total_text=f"Keine {title}", start=start, message=f"Keine {title} vorhanden.")
+        wanted = set(params.pop("traits", []))
+        if wanted:
+            return self._by_traits(uid, kind, folder, wanted, params, spec, order, start, limit)
         if kind == "movies" and params == {"filters": "IsResumable"}:  # liefert Jellyfin bei Filmen immer leer
             found = [i for i in self.jf.resume(uid, folder, 200) if i["Type"] == "Movie"]
             count = f"{len(found)} {title if len(found) != 1 else title[:-1]}"
@@ -351,6 +373,40 @@ class Library:
                            total_text=f"{total:,} {one}".replace(",", "."), next_start=after if items and after < end else None,
                            message=None if total else f"Keine {title} mit diesen Filtern.")
 
+    def _by_traits(self, uid: str, kind: str, folder: str, wanted: set[str], params: dict, spec: tuple, order: str | None,
+                   start: int, limit: int) -> LibraryPage:
+        """4K und HDR kennt nur der Katalog: dessen Titel mit den übrigen Filtern abfragen und hier sortieren."""
+        title = KINDS[kind][2]
+        if not self.catalog.ready:
+            return LibraryPage(items=[], total=0, total_text=f"Keine {title}", start=0,
+                               message="Die Bildqualität wird gerade eingelesen. Bitte in ein paar Minuten noch einmal versuchen.")
+
+        def load() -> list[dict]:
+            ids = self.catalog.find(folder, wanted)
+            parts = [ids[n:n + IDS_PER_CALL] for n in range(0, len(ids), IDS_PER_CALL)]
+            found = self.pool.map(lambda p: self.jf.get("/Items", userId=uid, ids=",".join(p), Recursive="true", collapseBoxSetItems="false",
+                                                        Fields=f"{FIELDS},SortName,DateCreated", **params) or {}, parts)
+            return distinct([i for f in found for i in f.get("Items") or []])
+
+        items = self.cache.get((uid, "traits", kind, folder, *sorted(wanted), repr(sorted(params.items()))), 60, load)
+        if spec[0] == "random":
+            items = random.Random(f"{uid}{int(time.time()) // 600}").sample(items, len(items))
+        else:
+            items = sorted(items, key=lambda i: (i.get("SortName") or i.get("Name") or "").lower())
+            value = LOCAL_SORT.get(spec[0])
+            down = (order or spec[3]) == "desc"
+            if value:  # Titel ohne Angabe immer ans Ende
+                known = [i for i in items if value(i) not in (None, "")]
+                items = sorted(known, key=value, reverse=down) + [i for i in items if value(i) in (None, "")]
+            elif down:
+                items = items[::-1]
+        page, total = items[start:start + limit], len(items)
+        after = start + len(page)
+        return LibraryPage(items=[card(i) for i in page], total=total, start=start,
+                           total_text=f"{total:,} {title if total != 1 else title[:-1]}".replace(",", "."),
+                           next_start=after if page and after < total else None,
+                           message=None if total else f"Keine {title} mit diesen Filtern.")
+
     @staticmethod
     def _params(filters: list[str]) -> tuple[dict, str | None]:
         chosen: dict[str, list[str]] = {}
@@ -361,6 +417,9 @@ class Library:
             chosen.setdefault(name, []).append(value)
         params: dict[str, Any] = {}
         library = None
+
+        def add(more: dict) -> None:
+            params.update({k: params.get(k, []) + v if k == "traits" else v for k, v in more.items()})
         try:
             for name, values in chosen.items():
                 if name in LIST_FILTERS:
@@ -371,7 +430,9 @@ class Library:
                     years = [y for v in values for y in (range(int(v[:4]), int(v[:4]) + 10) if v.endswith("s") else [int(v)])]
                     params["years"] = ",".join(str(y) for y in dict.fromkeys(years))
                 elif name == "quality":
-                    params |= QUALITY[values[-1]][1]
+                    add(QUALITY[values[-1]][1])
+                elif name == "hdr":
+                    add(HDR[values[-1]][1])
                 elif name == "extra":
                     for v in values:
                         params |= EXTRAS[v][1]

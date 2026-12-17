@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode
 from .jellyfin import Jellyfin, JellyfinError, norm_id
 from .models import (Playback, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
-from .present import TICKS_PER_MS, card, to_ms
+from .present import TICKS_PER_MS, card, distinct_sources, streams_of, to_ms, version_labels
 
 MIN_RESUME_MS = 30_000  # vorher wird nichts gespeichert und nichts gelöscht
 MAX_RESUME = 0.90   # darüber als gesehen
@@ -42,6 +42,30 @@ def device_profile(req: PlaybackRequest) -> dict:
     }
 
 
+def direct_source(req: PlaybackRequest, sources: list[dict]) -> dict | None:
+    """Die Fassung, wenn das Gerät sie sicher im Original abspielen kann, sonst None.
+
+    Jellyfin öffnet und prüft eine Streamquelle bei jeder Anfrage neu. Das dauert 2 bis 30
+    Sekunden und ist unnötig, wenn die Spuren schon bekannt sind oder das Gerät sie selbst liest.
+    """
+    wanted = norm_id(req.version_id) if req.version_id else None
+    src = next((s for s in sources if not wanted or norm_id(s["Id"]) == wanted), None)
+    if not src or (req.subtitle_index is not None and req.subtitle_index >= 0):
+        return None
+    c, video, audio = req.client, streams_of(src, "Video"), streams_of(src, "Audio")
+    if not video:
+        ending = (src.get("Path") or "").partition("?")[0].rpartition(".")[2].lower()
+        known = src.get("Protocol") == "Http" and ending in c.containers
+        return src if known and c.reads_tracks and req.audio_index is None else None
+    default = next((a for a in audio if a["Index"] == src.get("DefaultAudioStreamIndex")), audio[0] if audio else None)
+    if req.audio_index is not None and (not default or req.audio_index != default["Index"]):
+        return None
+    fits = (set((src.get("Container") or "").lower().split(",")) & set(c.containers)
+            and video[0].get("Codec") in c.video_codecs and (not default or default.get("Codec") in c.audio_codecs)
+            and (src.get("Bitrate") or 0) <= c.max_bitrate)
+    return {**src, "DefaultAudioStreamIndex": default["Index"] if default else None} if fits else None
+
+
 def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms: int,
                device: str, version_ids: list[str]) -> tuple[dict, dict]:
     """Fragt gezielt eine Version an; ohne Vorgabe die nächste, wenn eine Quelle ausfällt.
@@ -62,8 +86,12 @@ def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms:
     wanted = [norm_id(req.version_id)] if req.version_id else version_ids[:MAX_VERSION_TRIES] or [None]
     error = JellyfinError(404)
     for version in wanted:
+        ask = {**body, "MediaSourceId": version} if version else body
         try:
-            data = jf.playback_info(uid, iid, {**body, "MediaSourceId": version} if version else body, device)
+            data = jf.playback_info(uid, iid, ask, device)
+            if any("/live.m3u8" in (s.get("TranscodingUrl") or "") for s in data.get("MediaSources") or []):
+                # Laufzeit noch unbekannt, die Prüfung eben hat sie erst ermittelt: gleich noch einmal.
+                data = jf.playback_info(uid, iid, ask, device)
         except JellyfinError as e:
             error = e
             continue
@@ -88,11 +116,13 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest) -> Playback:
     start_ms = info.position_ms if req.start_ms is None else req.start_ms
 
     device = f"kino-{uuid.uuid4().hex[:12]}"
-    versions = item.get("MediaSources") or []
-    data, src = _negotiate(jf, req, uid, iid, start_ms, device, [norm_id(v["Id"]) for v in versions])
+    versions = distinct_sources(item.get("MediaSources") or [])
+    direct = direct_source(req, versions)
+    data, src = ({}, direct) if direct else _negotiate(
+        jf, req, uid, iid, start_ms, device, [norm_id(v["Id"]) for v in versions])
     sid = norm_id(src["Id"])
 
-    if src.get("SupportsDirectPlay"):
+    if direct or src.get("SupportsDirectPlay"):
         mode, url = "direct", f"/api/v1/stream/{iid}?version={sid}"
     else:
         mode = "hls"
@@ -100,13 +130,14 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest) -> Playback:
 
     streams = src.get("MediaStreams") or []
     audio = req.audio_index if req.audio_index is not None else src.get("DefaultAudioStreamIndex")
+    unread = direct is not None and not streams
     nxt = jf.episode_after(uid, item) if item.get("Type") == "Episode" else None
     return Playback(
         item_id=iid, session_id=f"{device}.{data.get('PlaySessionId') or ''}",
         title=info.title, subtitle=info.subtitle, mode=mode, url=url, start_ms=start_ms,
-        duration_ms=to_ms(src.get("RunTimeTicks")) or info.runtime_ms,
-        versions=[Version(id=norm_id(s["Id"]), label=s.get("Name") or f"Version {n + 1}",
-                          selected=norm_id(s["Id"]) == sid) for n, s in enumerate(versions or [src])],
+        duration_ms=to_ms(src.get("RunTimeTicks")) or (None if unread else info.runtime_ms),
+        versions=[Version(id=norm_id(s["Id"]), label=label, selected=norm_id(s["Id"]) == sid)
+                  for s, label in zip(versions or [src], version_labels(versions or [src]))],
         audio_tracks=[Track(index=s["Index"], label=s.get("DisplayTitle") or "Tonspur",
                             selected=s["Index"] == audio) for s in streams if s["Type"] == "Audio"],
         subtitle_tracks=[SubtitleTrack(

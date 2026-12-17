@@ -65,23 +65,23 @@ class Recommender:
         raw = it.get("SeriesId") if it.get("Type") == "Episode" else it.get("Id")
         return norm_id(raw) if raw else None
 
-    def fuer_dich(self, watched: list[str], seed: str) -> RowPlan:
+    def fuer_dich(self, watched: list[str], seen: set[str], seed: str) -> RowPlan:
         genres: Counter = Counter()
         for tid in watched:
             genres.update(split_genres((self.index.by_id.get(tid) or {}).get("genres")))
-        ids = self.index.picks(dict(genres.most_common(8)), set(watched), CANDIDATES, seed) if genres else []
+        ids = self.index.picks(dict(genres.most_common(8)), seen, CANDIDATES, seed) if genres else []
         if not ids:  # noch keine Historie
             ids = self.index.by_tmdb_refs(self.tmdb.top_rated())
         return RowPlan("fuer_dich", "Für dich", ids)
 
-    def weil_du_gesehen(self, watched: list[str], max_rows: int = 2) -> list[RowPlan]:
+    def weil_du_gesehen(self, watched: list[str], seen: set[str], max_rows: int = 2) -> list[RowPlan]:
         rows: list[RowPlan] = []
         for tid in watched[:12]:
             src = self.index.by_id.get(tid)
             if not src or not src.get("tmdb"):
                 continue
             ids = self.index.by_tmdb_refs(self.tmdb.recommendations(src["type"], str(src["tmdb"])))
-            ids = [i for i in ids if i not in watched]
+            ids = [i for i in ids if i not in seen]
             if len(ids) >= 4:
                 suffix = f"_{len(rows) + 1}" if rows else ""
                 rows.append(RowPlan("weil_du_gesehen" + suffix,
@@ -100,15 +100,16 @@ class Recommender:
     def plan(self, user_id: str, recent: list[dict], shared: dict[str, RowPlan],
              allowed_tags: list[str] | None = None) -> list[RowPlan]:
         watched = list(dict.fromkeys(t for t in map(self._title_id, recent) if t))
+        seen = self.library.catalog.twins(watched)  # auch die Fassung in der anderen Bibliothek
         seed = f"{user_id}{date.today().isoformat()}"
         rows = [
-            self.fuer_dich(watched, seed),
+            self.fuer_dich(watched, seen, seed),
             shared["trending"],
             shared["neu"],
-            *self.weil_du_gesehen(watched),
+            *self.weil_du_gesehen(watched, seen),
             shared["beliebt"],
             RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series")),
-            *self.genre_rows(seed, set(watched)),
+            *self.genre_rows(seed, seen),
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),
         ]
         if allowed_tags:  # Kinderprofil mit Freigabe per Tag: sonst bliebe die Startseite fast leer

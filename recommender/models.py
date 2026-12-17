@@ -164,6 +164,8 @@ class ClientCaps(BaseModel):
     audio_codecs: list[str] = ["aac", "mp3"]
     max_bitrate: int = Field(20_000_000, ge=500_000, le=200_000_000)
     hls_container: Literal["mp4", "ts"] = Field("mp4", description="Format umgewandelter Stücke. ExoPlayer braucht ts")
+    reads_tracks: bool = Field(False, description="Das Gerät liest Ton- und Untertitelspuren selbst aus der Datei. Dann startet "
+                                                  "auch ein noch nie geprüfter Titel sofort, mit leeren Spurlisten in der Antwort")
 
 
 class PlaybackRequest(BaseModel):

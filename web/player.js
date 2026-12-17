@@ -21,14 +21,14 @@ export function openPlayer(itemId, { restart, leave, replace }) {
           button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
 
   let info = null, hls = null, started = false, closed = false, resumeAt = 0;
-  let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false;
+  let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
   async function load(choice) {
     const no = ++loadNo;
     finish();
     busy("Wird geladen …");
-    waitTimer = setTimeout(() => busy("Quelle wird geprüft. Beim ersten Mal kann das etwas dauern."), 4000);
+    waitTimer = setTimeout(() => busy("Die Verbindung zur Quelle wird aufgebaut …"), 4000);
     let data;
     try {
       data = await api.playback({ item_id: itemId, ...choice });
@@ -182,7 +182,12 @@ export function openPlayer(itemId, { restart, leave, replace }) {
   video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")); });
   video.addEventListener("pause", () => { if (info && started) { report("progress"); draw(); show(); } });
   video.addEventListener("timeupdate", () => { if (info && target == null) draw(); });
-  video.addEventListener("error", () => { if (info && !hls) fail("Dieses Format kann hier nicht abgespielt werden."); });
+  video.addEventListener("error", () => { 
+    if (!info || hls) return;
+    if (info.mode !== "direct" || viaServer) return fail("Dieses Format kann hier nicht abgespielt werden.");
+    viaServer = true; // Originaldatei fällt aus: über den Server, der auch andere Fassungen versucht
+    load({ start_ms: Math.round(position()), ...(started ? { version_id: info.versions.find((v) => v.selected)?.id } : {}), client: { containers: ["none"] } });
+  });
   video.addEventListener("ended", () => { if (info?.next) { toast("Nächste Folge"); replace(info.next.id); } else leave(); });
   // Klick aufs Bild: Pause, Doppelklick: Vollbild. Die Leiste liegt über dem Video, zählt aber nur an freien Stellen.
   let clickTimer;

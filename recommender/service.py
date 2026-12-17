@@ -43,6 +43,8 @@ class Service:
     # ---- Aufbau ------------------------------------------------------------
 
     def _build(self, uid: str, plans: list[RowPlan]) -> None:
+        for p in plans:  # denselben Film aus der benutzten Bibliothek nehmen
+            p.ids = [i if i in p.known else self.library.catalog.prefer(i) for i in p.ids]
         raw = {i: it for p in plans for i, it in p.known.items()}
         missing = list(dict.fromkeys(i for p in plans for i in p.ids if i not in raw))
         raw |= self.jf.items_by_ids(uid, missing)

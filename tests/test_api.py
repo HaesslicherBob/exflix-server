@@ -372,12 +372,12 @@ def test_library_options(client):
 
 def test_library_page(client):
     d = client.get("/api/v1/library/movies", params={**P, "sort": "rating", "letter": "M", "start": 60, "f": [
-        "genre:Drama", "genre:Krimi", "year:1990s", "status:unplayed", "age:FSK-12|DE-12", "quality:4k", "audio:deu|ger",
+        "genre:Drama", "genre:Krimi", "year:1990s", "status:unplayed", "age:FSK-12|DE-12", "quality:hd", "audio:deu|ger",
         f"library:{LIB_SMALL}"]}).json()
     q = last("/Items")
     assert (d["total_text"], d["next_start"]) == ("1.234 Filme", 61)
     assert q["genres"] == "Drama|Krimi" and q["years"].startswith("1990,") and q["years"].endswith("1999")
-    assert (q["filters"], q["is4K"], q["nameStartsWith"], q["parentId"]) == ("IsUnplayed", "true", "M", LIB_SMALL)
+    assert (q["filters"], q["isHd"], q["nameStartsWith"], q["parentId"]) == ("IsUnplayed", "true", "M", LIB_SMALL)
     assert (q["sortBy"], q["sortOrder"], q["officialRatings"]) == ("CommunityRating,SortName", "Descending,Ascending", "FSK-12|DE-12")
 
 
@@ -417,6 +417,70 @@ def test_started_movies(client):
     Fake.resumable = True
     d = client.get("/api/v1/library/movies", params={"profile_id": USER, "f": "status:resumable"}).json()
     assert [i["id"] for i in d["items"]] == [MOVIE] and d["next_start"] is None and d["total"] == 1
+
+
+def source(id, name="3 Stream", path="http://x/1.mkv?t=1", video="h264", audio="aac", width=1920, range_="SDR", **more):
+    return {"Id": id, "Name": name, "Path": path, "Protocol": "Http", "Container": "mkv", "Bitrate": 5_000_000, "MediaStreams": [
+        {"Type": "Video", "Index": 0, "Codec": video, "Width": width, "VideoRangeType": range_},
+        {"Type": "Audio", "Index": 1, "Codec": audio}], **more}
+
+
+def test_direct_start_without_asking_jellyfin():
+    from recommender.models import PlaybackRequest
+    from recommender.playback import direct_source
+    tv = {"containers": ["mkv"], "audio_codecs": ["aac"], "reads_tracks": True}
+    ask = lambda src, client=tv, **more: direct_source(PlaybackRequest(item_id=MOVIE, profile_id=USER, client=client, **more), [src])
+    known, unknown = source(MOVIE), source(MOVIE, MediaStreams=[], Container="strm")
+    assert ask(known)["DefaultAudioStreamIndex"] == 1 and ask(known, audio_index=1) and ask(known, subtitle_index=-1)
+    assert not ask(known, audio_index=2) and not ask(known, subtitle_index=3) and not ask(known, version_id=TWIN)
+    assert not ask(known, {}) and not ask(source(MOVIE, audio="dts")) and not ask(source(MOVIE, video="hevc"))
+    assert not ask(known, {**tv, "max_bitrate": 1_000_000}) and not ask(known, {**tv, "containers": ["none"]})
+    assert ask(unknown) and not ask(unknown, {**tv, "reads_tracks": False}) and not ask(unknown, audio_index=1)
+
+
+def test_versions_are_distinct_and_readable():
+    from recommender.present import distinct_sources, version_labels
+    title = "Film (2025) [tmdbid-7] - "
+    four = [source("1", title + "3 Stream", "http://x/a.mkv", width=3840, range_="HDR10"), source("2", "1", "http://x/b.mkv"),
+            source("3", "2", "http://x/c.mkv"), source("4", "3", "http://x/a.mkv", width=3840)]
+    left = distinct_sources(four)
+    assert [s["Id"] for s in left] == ["1", "2", "3"]
+    assert version_labels(left) == ["Stream · 4K · HDR", "Full HD (1)", "Full HD (2)"]
+    bare = [{"Id": "1", "Name": title + "2 Stream"}, {"Id": "2", "Name": "4K"}, {"Id": "3", "Name": title + "3 TO"}, {"Id": "4", "Name": "4 NAS 2"}]
+    assert version_labels(bare) == ["Stream", "4K", "TO", "NAS"]
+
+
+def test_catalog_finds_hdr_and_prefers_enabled_library(tmp_path):
+    from recommender.catalog import Catalog
+
+    class Jf:
+        def get(self, path, **q):
+            if path == "/Library/VirtualFolders":
+                return [{"ItemId": LIB, "CollectionType": "movies", "LibraryOptions": {"Enabled": False}},
+                        {"ItemId": LIB_SMALL, "CollectionType": "movies", "LibraryOptions": {"Enabled": True}}]
+            film = lambda i, tmdb, *s: {"Id": i, "ProviderIds": {"Tmdb": tmdb}, "MediaSources": list(s)}
+            return {"Items": [film("1" * 32, "7", source("1", width=3840, range_="DOVIWithHDR10")), film("2" * 32, "8", source("1", range_="HDR10"))]
+                    if q["parentId"] == LIB else
+                    [film("3" * 32, "7", {"Name": "2 Stream 4K", "Protocol": "Http"}), film("4" * 32, "8", {"Name": "2 Stream", "Protocol": "Http"})]}
+
+    c = Catalog(Jf(), tmp_path / "c.json", pause=0)
+    c.build()
+    again = Catalog(Jf(), tmp_path / "c.json")
+    again.load()
+    for x in (c, again):
+        assert x.find(LIB_SMALL, {"hdr"}) == x.find(LIB_SMALL, {"4k", "dv"}) == ["3" * 32]  # die 1080p-Fassung bleibt draußen
+        assert x.prefer("1" * 32) == "3" * 32 and x.prefer("9" * 32) == "9" * 32 and x.twins(["3" * 32]) == {"1" * 32, "3" * 32}
+
+
+def test_hdr_filter(client):
+    hdr = {**P, "f": ["hdr:any", "quality:4k"]}
+    assert "eingelesen" in client.get("/api/v1/library/movies", params=hdr).json()["message"]
+    client.app.state.service.library.catalog.folders = {LIB: {MOVIE: {"4k", "hdr"}, TWIN: {"4k"}}}
+    for sort in ("name", "added", "rating", "age", "runtime", "played", "plays", "random"):
+        d = client.get("/api/v1/library/movies", params={**hdr, "sort": sort, "order": "desc"}).json()
+        assert [i["id"] for i in d["items"]] == [MOVIE] and d["total_text"] == "1 Film"
+    assert client.get("/api/v1/library/movies", params={**P, "f": "hdr:any"}).json()["total"] == 1
+    assert client.get("/api/v1/library/movies", params={**P, "f": ["hdr:dv"]}).json()["total"] == 0
 
 
 def test_ts_profile_only_lists_codecs_that_fit():
