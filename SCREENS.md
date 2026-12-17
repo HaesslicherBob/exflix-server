@@ -54,6 +54,8 @@ Gruppen: Zurück (oben links), Knöpfe, Staffeln, Folgen, Besetzung, Ähnliche T
 - `play_label` startet `play_item_id`. „Von vorn“ erscheint nur bei `position_ms > 0`.
 - `favorite_label` und `played_label` schalten um; die Antwort (`Flags`) enthält die neuen Beschriftungen. Der Fokus bleibt auf dem Knopf.
 - Serien: `selected_season_id` ist vorgewählt, die Folgenzeile steht auf `focus_index`. OK auf einer Folge startet sie.
+- Fassung: Zeile unter den Knöpfen, wenn `versions` mehr als eine Fassung hat oder eine nicht verfügbar ist. Je Fassung ein Knopf mit `label` (und `note`), Rahmen bei der gewählten; vorgewählt ist `selected`. Darunter `note` (rot) und `details` der Fassung im Fokus. Nicht verfügbare Fassungen sind blass und melden beim Drücken nur `note`.
+- Abspielen schickt `version_id` nur mit, wenn eine andere als die vorgewählte gewählt wurde; so darf der Server bei einem Ausfall noch auf die nächste Fassung ausweichen.
 
 ## 4. Suche
 

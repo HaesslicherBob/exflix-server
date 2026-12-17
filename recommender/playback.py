@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
@@ -9,7 +11,8 @@ from urllib.parse import parse_qsl, urlencode
 from .jellyfin import Jellyfin, JellyfinError, norm_id
 from .models import (Playback, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
-from .present import TICKS_PER_MS, card, distinct_sources, streams_of, to_ms, version_labels
+from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
+                      version_details, version_labels)
 
 MIN_RESUME_MS = 30_000  # vorher wird nichts gespeichert und nichts gelöscht
 MAX_RESUME = 0.90   # darüber als gesehen
@@ -17,6 +20,61 @@ MAX_VERSION_TRIES = 3
 SECRET_KEYS = {"apikey", "api_key", "token", "access_token", "x-emby-token"}
 _SAFE_KEY = re.compile(r"^[\w.-]{1,60}$")
 _SAFE_VALUE = re.compile(r"^[\w.,:=@+ -]{0,300}$")
+
+
+OFFLINE_NOTE = "NAS ist aus"
+
+
+class Unavailable(Exception):
+    """Keine (oder nicht die gewünschte) Fassung ist gerade abspielbar."""
+
+
+class Availability:
+    """Erkennt NAS-Fassungen, die gerade nur Platzhalter sind.
+
+    Ist das NAS aus, legt der Medienlotse leere Dateien mit Name und Größe des Originals
+    an, damit Jellyfin den Titel behält. Ihr Anfang besteht nur aus Nullbytes.
+    """
+
+    TTL = 60
+
+    def __init__(self, jf: Jellyfin):
+        self.jf = jf
+        self._seen: dict[str, tuple[float, bool]] = {}
+        self._lock = threading.Lock()
+
+    def offline(self, item_id: str, source: dict) -> bool:
+        if not is_local_file(source):
+            return False
+        sid = norm_id(source["Id"])
+        with self._lock:
+            hit = self._seen.get(sid)
+        if hit and time.monotonic() - hit[0] < self.TTL:
+            return hit[1]
+        try:
+            head = self.jf.first_bytes(item_id, sid)
+            empty = bool(head) and not any(head)
+        except JellyfinError:
+            return False  # unbekannt: nicht verstecken, die Wiedergabe meldet den Fehler selbst
+        with self._lock:
+            self._seen[sid] = (time.monotonic(), empty)
+        return empty
+
+    def offline_ids(self, item_id: str, sources: list[dict]) -> set[str]:
+        return {norm_id(s["Id"]) for s in sources if self.offline(item_id, s)}
+
+
+def describe_versions(sources: list[dict], offline: set[str], selected: str | None) -> list[Version]:
+    names = source_names(sources)
+    return [Version(id=norm_id(s["Id"]), label=label, selected=norm_id(s["Id"]) == selected, source=name,
+                    details=version_details(s), available=norm_id(s["Id"]) not in offline,
+                    note=OFFLINE_NOTE if norm_id(s["Id"]) in offline else None)
+            for s, label, name in zip(sources, version_labels(sources), names)]
+
+
+def default_version(sources: list[dict], offline: set[str]) -> str | None:
+    """Was „Abspielen“ ohne Auswahl nimmt: die erste abspielbare Fassung in Jellyfins Reihenfolge."""
+    return next((norm_id(s["Id"]) for s in sources if norm_id(s["Id"]) not in offline), None)
 
 
 def safe_query(query: str) -> str:
@@ -103,7 +161,7 @@ def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms:
     raise error
 
 
-def open_playback(jf: Jellyfin, req: PlaybackRequest) -> Playback:
+def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability | None = None) -> Playback:
     uid, iid = norm_id(req.profile_id), norm_id(req.item_id)
     item = jf.item(uid, iid)
     if item.get("Type") == "Series":
@@ -117,9 +175,15 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest) -> Playback:
 
     device = f"kino-{uuid.uuid4().hex[:12]}"
     versions = distinct_sources(item.get("MediaSources") or [])
-    direct = direct_source(req, versions)
+    offline = availability.offline_ids(iid, versions) if availability else set()
+    if req.version_id and norm_id(req.version_id) in offline:
+        raise Unavailable(f"Diese Fassung ist gerade nicht verfügbar: {OFFLINE_NOTE}. Wähle eine andere Fassung.")
+    playable = [v for v in versions if norm_id(v["Id"]) not in offline]
+    if versions and not playable:
+        raise Unavailable(f"Dieser Titel liegt nur auf dem NAS, und das {OFFLINE_NOTE}.")
+    direct = direct_source(req, playable)
     data, src = ({}, direct) if direct else _negotiate(
-        jf, req, uid, iid, start_ms, device, [norm_id(v["Id"]) for v in versions])
+        jf, req, uid, iid, start_ms, device, [norm_id(v["Id"]) for v in playable])
     sid = norm_id(src["Id"])
 
     if direct or src.get("SupportsDirectPlay"):
@@ -136,8 +200,7 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest) -> Playback:
         item_id=iid, session_id=f"{device}.{data.get('PlaySessionId') or ''}",
         title=info.title, subtitle=info.subtitle, mode=mode, url=url, start_ms=start_ms,
         duration_ms=to_ms(src.get("RunTimeTicks")) or (None if unread else info.runtime_ms),
-        versions=[Version(id=norm_id(s["Id"]), label=label, selected=norm_id(s["Id"]) == sid)
-                  for s, label in zip(versions or [src], version_labels(versions or [src]))],
+        versions=describe_versions(versions or [src], offline, sid),
         audio_tracks=[Track(index=s["Index"], label=s.get("DisplayTitle") or "Tonspur",
                             selected=s["Index"] == audio) for s in streams if s["Type"] == "Audio"],
         subtitle_tracks=[SubtitleTrack(

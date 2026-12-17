@@ -133,6 +133,16 @@ class Season(BaseModel):
     played: bool = False
 
 
+class Version(BaseModel):
+    id: str
+    label: str = Field(description='z. B. "NAS · 4K · Dolby Vision"')
+    selected: bool = Field(False, description="In Details: die Fassung, die „Abspielen“ ohne Auswahl nimmt")
+    source: str = Field("", description='"Stream", "TO", "NAS" …')
+    details: list[str] = Field(default_factory=list, description='z. B. ["HEVC · 78 Mbit/s", "Ton: Deutsch 5.1 · Englisch 5.1"]')
+    available: bool = True
+    note: str | None = Field(None, description='Warum nicht verfügbar, z. B. "NAS ist aus"')
+
+
 class Detail(Card):
     tagline: str | None = None
     facts: list[str] = Field(default_factory=list, description='z. B. ["Regie: …"]')
@@ -143,6 +153,7 @@ class Detail(Card):
     favorite_label: str = ""
     played_label: str = ""
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
+    versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")
 
 
 class Episodes(BaseModel):
@@ -186,12 +197,6 @@ class Track(BaseModel):
 
 class SubtitleTrack(Track):
     url: str | None = Field(None, description="WebVTT; leer = wird ins Bild eingebrannt (neue Wiedergabe-Anfrage nötig)")
-
-
-class Version(BaseModel):
-    id: str
-    label: str
-    selected: bool = False
 
 
 class Playback(BaseModel):

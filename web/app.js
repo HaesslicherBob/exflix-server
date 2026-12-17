@@ -96,7 +96,10 @@ const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span",
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
-const play = (id, restart) => go(`#/spielen/${id}${restart ? "?neu" : ""}`);
+const play = (id, restart, version) => {
+  const q = new URLSearchParams([...(restart ? [["neu", "1"]] : []), ...(version ? [["fassung", version]] : [])]).toString();
+  go(`#/spielen/${id}${q ? "?" + q : ""}`);
+};
 
 function backdrop() {
   const el = h("div", { class: "backdrop" });
@@ -216,10 +219,14 @@ async function showDetail(id, fresh) {
   if (!fresh()) return;
   const bg = backdrop(), below = h("div"), eps = h("div");
   bg.show(d.images.backdrop);
+  // Gewählte Fassung; leer = die vorgewählte, dann darf der Server bei einem Ausfall auf die nächste ausweichen.
+  let chosen = remembered.get(`${location.hash}#fassung`) || null;
+  const pick = () => (chosen && chosen !== d.versions.find((v) => v.selected)?.id ? chosen : null);
   const actions = h("div", { class: "buttons", "data-nav": "x" },
-    d.play_item_id && button(d.play_label, () => play(d.play_item_id), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
-    d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true), { icon: "restart", "data-key": "restart" }),
+    d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
+    d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
     toggle(d, "favorite"), toggle(d, "played"));
+  const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
     h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
@@ -227,7 +234,7 @@ async function showDetail(id, fresh) {
       d.facts.map((f) => h("p", { class: "muted" }, f)),
       d.progress != null && h("div", { class: "wide" }, h("i", { style: { width: `${d.progress * 100}%` } })),
       (d.play_hint || d.progress_text) && h("p", { class: "muted", style: { marginTop: ".6rem" } }, [d.play_hint, d.progress_text].filter(Boolean).join(" · ")),
-      actions), eps, below, h("div", { class: "end" }));
+      actions, versions), eps, below, h("div", { class: "end" }));
   mount("detail", el);
 
   let seasonNo = 0;
@@ -255,6 +262,27 @@ async function showDetail(id, fresh) {
   api.similar(d.id).then((s) => {
     if (s.items.length) below.append(row("Ähnliche Titel", s.items.map((c) => card(c, { onclick: () => open(c) }))));
   }).catch(() => {});
+}
+
+// Fassung vor dem Abspielen wählen: Quelle, Bild und Ton auf einen Blick, nicht verfügbare mit Grund.
+function versionPicker(list, chosen, onPick) {
+  if (list.length < 2 && list.every((v) => v.available)) return null;
+  const current = () => chosen || list.find((v) => v.selected)?.id;
+  const info = h("p", { class: "muted version-info" });
+  const describe = (v) => info.replaceChildren(...[v.note && h("strong", {}, v.note), ...v.details].filter(Boolean).map((t, n) => n ? [h("br"), t] : t).flat());
+  const buttons = list.map((v) => {
+    const b = button([h("span", { class: "label" }, v.label), ...(v.note ? [h("span", { class: "note" }, v.note)] : [])], () => {
+      if (!v.available) return toast(`${v.label}: ${v.note}`);
+      chosen = v.id;
+      onPick(v.id);
+      buttons.forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.key === `fassung:${current()}`)));
+    }, { "data-key": `fassung:${v.id}`, "aria-pressed": String(v.id === current()), class: `btn${v.available ? "" : " off"}` });
+    b.addEventListener("focus", () => describe(v));
+    b.addEventListener("blur", () => describe(list.find((x) => x.id === current()) || v));
+    return b;
+  });
+  describe(list.find((v) => v.id === current()) || list[0]);
+  return h("div", { class: "versions" }, h("h2", { class: "note" }, "Fassung"), h("div", { class: "seasons", "data-nav": "x" }, buttons), info);
 }
 
 const flagIcon = (d, flag) => ({ favorite: "heart", played: "check" })[flag] + (d[flag] ? "Full" : "");
@@ -297,7 +325,8 @@ function showSearch() {
 let ownFullscreen = false; // vom Player eingeschaltet: beim Verlassen wieder aus
 function showPlayer(id) {
   if (current?.name !== "player") ownFullscreen = !fullscreen.on;
-  const player = openPlayer(id, { restart: location.hash.endsWith("?neu"), leave: () => { if (ownFullscreen) fullscreen.set(false); back(); }, replace: (next) => go(`#/spielen/${next}`, true) });
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const player = openPlayer(id, { restart: q.has("neu"), version: q.get("fassung"), leave: () => { if (ownFullscreen) fullscreen.set(false); back(); }, replace: (next) => go(`#/spielen/${next}`, true) });
   mount("player", player.screen, () => player.close());
   player.open();
 }

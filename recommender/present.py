@@ -194,7 +194,7 @@ def source_names(sources: list[dict]) -> list[str]:
     for s in sources:
         name = _own_name(s)
         # Neu eingelesene .strm meldet Jellyfin zunächst ebenfalls als „File“. Auf dem NAS liegen nur echte Videodateien.
-        if s.get("Protocol") == "File" and not (s.get("Path") or "").lower().endswith(".strm"):
+        if is_local_file(s):
             name = name if name.startswith("NAS") else "NAS"
         out.append(name or (out[-1] if out else ""))
     return out
@@ -215,4 +215,42 @@ def version_labels(sources: list[dict]) -> list[str]:
     for label in labels:
         seen[label] = seen.get(label, 0) + 1
         out.append(f"{label} ({seen[label]})" if labels.count(label) > 1 else label)
+    return out
+
+
+def is_local_file(source: dict) -> bool:
+    """Echte Videodatei (NAS), keine Streamadresse und keine .strm."""
+    return source.get("Protocol") == "File" and not (source.get("Path") or "").lower().endswith(".strm")
+
+
+LANGUAGES = {"deu": "Deutsch", "ger": "Deutsch", "eng": "Englisch", "fre": "Französisch", "fra": "Französisch",
+             "ita": "Italienisch", "spa": "Spanisch", "jpn": "Japanisch", "tur": "Türkisch", "rus": "Russisch", "und": ""}
+VIDEO_CODECS = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1", "vp9": "VP9", "mpeg2video": "MPEG-2"}
+CHANNELS = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}
+
+
+def version_details(source: dict) -> list[str]:
+    """Kurze Angaben zu Bild und Ton einer Fassung, soweit Jellyfin sie kennt."""
+    out = []
+    video = streams_of(source, "Video")
+    if video:
+        v = video[0]
+        line = [VIDEO_CODECS.get(v.get("Codec") or "", (v.get("Codec") or "").upper())]
+        if (v.get("VideoRangeType") or "").startswith("DOVI"):
+            profile = v.get("DvProfile")
+            base = {1: "HDR10", 6: "HDR10", 2: "SDR", 4: "HLG"}.get(v.get("DvBlSignalCompatibilityId") or 0)
+            line.append(" ".join(x for x in (f"Dolby Vision Profil {profile}" if profile else "Dolby Vision",
+                                             f"(Basis {base})" if base else "") if x))
+        if source.get("Bitrate"):
+            line.append(f"{round(source['Bitrate'] / 1e6)} Mbit/s")
+        out.append(" · ".join(x for x in line if x))
+    audio = []
+    for a in streams_of(source, "Audio"):
+        code = (a.get("Language") or "").lower()
+        lang = LANGUAGES.get(code, code.upper())
+        text = f"{lang} {CHANNELS.get(a.get('Channels') or 0, '')}".strip()
+        if text not in audio:
+            audio.append(text)
+    if audio:
+        out.append("Ton: " + " · ".join(audio[:4]) + (" …" if len(audio) > 4 else ""))
     return out

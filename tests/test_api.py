@@ -53,7 +53,8 @@ class Fake(BaseHTTPRequestHandler):
         if i == MOVIE:
             return {**base, "Type": "Movie", "Name": "Film (2003) [tmdbid-7]", "ProductionYear": 2003,
                     "RunTimeTicks": self.runtime, "OfficialRating": "FSK-16", "CommunityRating": 7.08,
-                    "MediaSources": [{"Id": TWIN, "Name": "Stream"}, {"Id": MOVIE, "Name": "NAS"}],
+                    "MediaSources": [{"Id": TWIN, "Name": "Stream"},
+                                     {"Id": MOVIE, "Name": "NAS", "Protocol": "File", "Path": "/lotse/Film - 4 NAS.mkv"}],
                     "UserData": {"PlaybackPositionTicks": H // 4, "PlayCount": 2, "LastPlayedDate": "2026-12-10T10:00:00Z"}}
         if i == SERIES:
             return {**base, "Type": "Series", "Name": "Serie"}
@@ -126,6 +127,8 @@ class Fake(BaseHTTPRequestHandler):
             return self.out(b"segment", ctype="video/mp4")
         if p.endswith("/stream"):
             rng = self.headers.get("Range")
+            if Fake.placeholder:  # NAS aus: leere Datei in Originalgröße
+                return self.out(bytes(4096), 206, "video/mp4", Content_Range=f"bytes 0-4095/{len(VIDEO)}")
             if rng:
                 a, b = rng.removeprefix("bytes=").split("-")
                 part = VIDEO[int(a):int(b) + 1]
@@ -177,7 +180,7 @@ def client(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def reset():
     Fake.writes, Fake.seen, Fake.runtime, Fake.direct = [], [], H, False
-    Fake.resumable, Fake.series_date = True, ""
+    Fake.resumable, Fake.series_date, Fake.placeholder = True, "", False
 
 
 P = {"profile_id": USER}
@@ -267,6 +270,32 @@ def test_stream_range(client):
     r = client.get(f"/api/v1/stream/{MOVIE}", headers={"Range": "bytes=10-19"})
     assert r.status_code == 206 and r.content == VIDEO[10:20] and r.headers["content-range"].endswith(f"/{len(VIDEO)}")
     assert client.head(f"/api/v1/stream/{MOVIE}").headers["content-length"] == str(len(VIDEO))
+
+
+def test_nas_placeholder_is_marked_and_skipped(client):
+    from recommender.playback import Availability
+    Availability.TTL = 0
+    d = client.get(f"/api/v1/items/{MOVIE}", params=P).json()
+    assert [(v["source"], v["available"], v["selected"]) for v in d["versions"]] == [("Stream", True, True), ("NAS", True, False)]
+    Fake.placeholder = True
+    d = client.get(f"/api/v1/items/{MOVIE}", params=P).json()
+    assert [(v["available"], v["note"]) for v in d["versions"]] == [(True, None), (False, "NAS ist aus")]
+    r = client.post("/api/v1/playback", json={"item_id": MOVIE, "profile_id": USER, "version_id": MOVIE})
+    assert r.status_code == 409 and "NAS ist aus" in r.json()["detail"]
+    asked = [b.get("MediaSourceId") for m, p, q, b in Fake.seen if p.endswith("/PlaybackInfo")]
+    client.post("/api/v1/playback", json={"item_id": MOVIE, "profile_id": USER})  # nur noch die Streamquelle
+    asked = [b.get("MediaSourceId") for m, p, q, b in Fake.seen if p.endswith("/PlaybackInfo")][len(asked):]
+    assert asked == [TWIN]
+
+
+def test_version_details():
+    from recommender.present import version_details
+    src = {"Bitrate": 78_000_000, "MediaStreams": [
+        {"Type": "Video", "Codec": "hevc", "VideoRangeType": "DOVIWithEL", "DvProfile": 7, "DvBlSignalCompatibilityId": 6},
+        {"Type": "Audio", "Language": "deu", "Channels": 6}, {"Type": "Audio", "Language": "eng", "Channels": 6},
+        {"Type": "Audio", "Language": "deu", "Channels": 6}]}
+    assert version_details(src) == ["HEVC · Dolby Vision Profil 7 (Basis HDR10) · 78 Mbit/s", "Ton: Deutsch 5.1 · Englisch 5.1"]
+    assert version_details({"Name": "Stream"}) == []
 
 
 def test_playback(client):

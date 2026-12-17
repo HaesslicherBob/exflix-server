@@ -4,7 +4,7 @@ import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } fro
 
 const HIDE_AFTER = 4000;
 
-export function openPlayer(itemId, { restart, leave, replace }) {
+export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
   const heading = h("h1"), sub = h("p", { class: "muted" });
   const fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
@@ -140,8 +140,10 @@ export function openPlayer(itemId, { restart, leave, replace }) {
     const at = () => ({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id });
     const audio = () => info.audio_tracks.find((t) => t.selected)?.index;
     const burned = () => info.subtitle_tracks.find((t) => t.selected && !t.url)?.index;
-    const option = (t, pick) => button(t.label, () => { closeMenu(); if (!t.selected) pick(); }, // schon aktiv: nur schließen
-      { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected });
+    const option = (t, pick) => button(t.note ? `${t.label} – ${t.note}` : t.label, () => {
+      if (t.available === false) return toast(t.note);
+      closeMenu(); if (!t.selected) pick(); // schon aktiv: nur schließen
+    }, { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected, class: `btn${t.available === false ? " off" : ""}` });
     const parts = kind === "version"
       ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => load({ start_ms: at().start_ms, version_id: v.id })))]
       : [h("h2", {}, "Ton"), info.audio_tracks.map((t) => option(t, () => load({ ...at(), audio_index: t.index, subtitle_index: burned() ?? null }))),
@@ -241,7 +243,7 @@ export function openPlayer(itemId, { restart, leave, replace }) {
 
   return {
     screen,
-    open() { setRoot(screen); focusFirst(); load(restart ? { start_ms: 0 } : {}); },
+    open() { setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);

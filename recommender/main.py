@@ -18,8 +18,8 @@ from .jellyfin import Jellyfin, JellyfinError, norm_id
 from .catalog import Catalog
 from .library import BadFilter, Library, distinct
 from .media import build_router, item_id
-from .playback import open_playback, save_progress
-from .present import card, clean_name, detail, episode_label, flags, profile
+from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
+from .present import card, clean_name, detail, distinct_sources, episode_label, flags, profile
 from .recommender import Recommender
 from .service import Service
 from .tmdb import Tmdb
@@ -45,6 +45,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     library = Library(jf, catalog)
     svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
     media, client = build_router(jf)
+    availability = Availability(jf)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -65,6 +66,10 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         if e.status == 415:
             return JSONResponse({"detail": "Dieser Titel kann nicht abgespielt werden"}, 415)
         return JSONResponse({"detail": str(e)}, 502)
+
+    @app.exception_handler(Unavailable)
+    async def unavailable(_: Request, e: Unavailable) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, 409)
 
     @app.exception_handler(BadFilter)
     async def bad_filter(_: Request, e: BadFilter) -> JSONResponse:
@@ -109,8 +114,20 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         iid, uid = item_id(id), user_id(profile_id)
         data = jf.item(uid, iid)
         if data.get("Type") != "Series":
-            return detail(data, [], None)
-        return detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid))
+            return with_versions(detail(data, [], None), data)
+        out = detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid))
+        if out.play_item_id:
+            try:
+                return with_versions(out, jf.item(uid, out.play_item_id))
+            except JellyfinError:
+                pass
+        return out
+
+    def with_versions(out: m.Detail, playing: dict) -> m.Detail:
+        sources = distinct_sources(playing.get("MediaSources") or [])
+        offline = availability.offline_ids(norm_id(playing["Id"]), sources)
+        out.versions = describe_versions(sources, offline, default_version(sources, offline))
+        return out
 
     @v1.get("/items/{id}/similar", tags=["Titel"])
     def similar(id: str, profile_id: str) -> m.ItemList:
@@ -147,7 +164,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         item_id(body.item_id), user_id(body.profile_id)
         if body.version_id:
             item_id(body.version_id)
-        return open_playback(jf, body)
+        return open_playback(jf, body, availability)
 
     @v1.post("/progress", tags=["Wiedergabe"])
     def progress(body: m.ProgressRequest) -> m.ProgressResult:

@@ -15,6 +15,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 - Bildpfade sind relativ zum Server. Breite anhängen: `&w=400` (40–1920). `null` = kein Bild,
   dann den Titel als Text zeigen.
 - Fehler: `{"detail": "Text"}`. `503` beim Start heißt „wird vorbereitet“: nach einigen Sekunden erneut fragen.
+  `409` bei `/playback`: Die gewünschte Fassung (oder jede) ist gerade nicht verfügbar, z. B. weil das NAS aus ist; den Text anzeigen.
 - Kein Login. Wer den Server erreicht, kann jedes Profil nutzen: nur im Heimnetz betreiben.
 
 ## Endpunkte
@@ -77,7 +78,8 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 
 // Detail enthält alle Felder von Card und zusätzlich:
 //   tagline: String?, facts: List<String>, cast: List<Person>, seasons: List<Season>,
-//   selected_season_id: String?, play_item_id: String?, play_hint: String?, favorite_label: String, played_label: String
+//   selected_season_id: String?, play_item_id: String?, play_hint: String?, favorite_label: String, played_label: String,
+//   versions: List<Version>  (Fassungen von play_item_id; selected = was „Abspielen“ ohne version_id nimmt)
 
 @Serializable data class Episodes(val series_id: String, val season_id: String, val items: List<Card>, val focus_index: Int = 0)
 @Serializable data class ItemList(val items: List<Card>, val message: String? = null)
@@ -102,7 +104,11 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
     val item_id: String, val profile_id: String, val start_ms: Long? = null, val version_id: String? = null,
     val audio_index: Int? = null, val subtitle_index: Int? = null, val client: ClientCaps)
 @Serializable data class Track(val index: Int, val label: String, val selected: Boolean = false, val url: String? = null /* nur Untertitel */)
-@Serializable data class Version(val id: String, val label: String, val selected: Boolean = false)
+@Serializable data class Version(val id: String, val label: String, val selected: Boolean = false,
+    val source: String = "" /* Stream | TO | NAS … */, val details: List<String> = emptyList() /* Bild, Ton */,
+    val available: Boolean = true, val note: String? = null /* z. B. „NAS ist aus“ */)
+// Eine NAS-Fassung gilt als nicht verfügbar, wenn ihre Datei nur ein Platzhalter ist (Anfang nur Nullbytes; geprüft höchstens einmal pro Minute).
+// /playback nimmt ohne version_id nur verfügbare Fassungen.
 @Serializable data class Playback(
     val item_id: String, val session_id: String, val title: String, val subtitle: String? = null,
     val mode: String /* direct | hls */, val url: String, val start_ms: Long, val duration_ms: Long? = null,

@@ -45,7 +45,7 @@ class Jellyfin:
 
     def auth_header(self, device_id: str = "kino-backend") -> str:
         return (f'MediaBrowser Client="{config.APP_NAME}", Device="{config.APP_NAME}", DeviceId="{device_id}", '
-                f'Version="0.5.2", Token="{self.token}"')
+                f'Version="0.6.0", Token="{self.token}"')
 
     def call(self, method: str, path: str, body: Any = None,
              device_id: str = "kino-backend", timeout: float = 60, **params: Any) -> Any:
@@ -161,6 +161,20 @@ class Jellyfin:
     def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
         return self.call("POST", f"/Items/{item_id}/PlaybackInfo", body=body,
                          device_id=device_id, timeout=45, userId=user_id) or {}
+
+    def first_bytes(self, item_id: str, source_id: str, count: int = 4096) -> bytes:
+        """Anfang der Originaldatei einer Fassung (für die Platzhalter-Erkennung)."""
+        query = urllib.parse.urlencode({"static": "true", "mediaSourceId": source_id})
+        req = urllib.request.Request(f"{self.base}/Videos/{item_id}/stream?{query}")
+        req.add_header("Authorization", self.auth_header())
+        req.add_header("Range", f"bytes=0-{count - 1}")
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return resp.read(count)
+        except urllib.error.HTTPError as e:
+            raise JellyfinError(e.code) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            raise JellyfinError(0) from None
 
     def user_data(self, user_id: str, item_id: str) -> dict:
         return self.get(f"/UserItems/{item_id}/UserData", userId=user_id) or {}
