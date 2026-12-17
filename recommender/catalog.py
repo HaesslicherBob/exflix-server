@@ -61,10 +61,7 @@ class Catalog:
             titles: dict[str, tuple[str | None, Versions]] = {}
             start = 0
             while True:
-                data = self.jf.get("/Items", parentId=folder, Recursive="true", IncludeItemTypes="Movie", collapseBoxSetItems="false",
-                                   Fields="MediaSources,ProviderIds", EnableImages="false", EnableTotalRecordCount="false",
-                                   SortBy="SortName", StartIndex=start, Limit=PAGE) or {}
-                items = data.get("Items") or []
+                items = self.jf.movie_page(folder, start, PAGE)
                 for i in items:
                     titles[norm_id(i["Id"])] = ((i.get("ProviderIds") or {}).get("Tmdb"), traits(i))
                 if len(items) < PAGE:
@@ -79,7 +76,7 @@ class Catalog:
 
     def _movie_folders(self) -> list[str]:
         found = []
-        for f in self.jf.get("/Library/VirtualFolders") or []:
+        for f in self.jf.folders():
             if f.get("ItemId") and f.get("CollectionType") == "movies":
                 found.append(((f.get("LibraryOptions") or {}).get("Enabled", True) is False, norm_id(f["ItemId"])))
         return [i for _, i in sorted(found)]

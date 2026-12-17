@@ -156,6 +156,37 @@ class Jellyfin:
         items = self.episodes(user_id, norm_id(series), startItemId=norm_id(episode["Id"]), limit=2)
         return items[1] if len(items) > 1 else None
 
+    # ---- Bibliotheken, Filterwerte, Sortierung -----------------------------
+
+    def folders(self) -> list[dict]:
+        """Bibliotheken (`/Library/VirtualFolders`)."""
+        return self.get("/Library/VirtualFolders") or []
+
+    def movie_page(self, folder: str, start: int, limit: int) -> list[dict]:
+        """Eine Seite Filme mit Quellen und Anbieter-IDs, nach Name sortiert (für den Katalog)."""
+        return self._items("/Items", parentId=folder, Recursive="true", IncludeItemTypes="Movie", collapseBoxSetItems="false",
+                           Fields="MediaSources,ProviderIds", EnableImages="false", EnableTotalRecordCount="false",
+                           SortBy="SortName", StartIndex=start, Limit=limit)
+
+    def genre_names(self, user_id: str, folder: str, item_type: str) -> list[str]:
+        return [g["Name"] for g in self._items("/Genres", userId=user_id, parentId=folder, includeItemTypes=item_type)]
+
+    def filter_values(self, user_id: str, folder: str, item_type: str) -> dict:
+        """Mögliche Filterwerte (Genres, Jahre, Tags, Freigaben, Tonsprachen) einer Bibliothek."""
+        base = {"userId": user_id, "parentId": folder, "includeItemTypes": item_type}
+        return {**(self.get("/Items/Filters", **base) or {}),
+                "AudioLanguages": (self.get("/Items/Filters2", recursive="true", **base) or {}).get("AudioLanguages") or []}
+
+    def studio_names(self, user_id: str, folder: str, item_type: str, text: str | None, limit: int = 40) -> list[str]:
+        return [s["Name"] for s in self._items("/Studios", userId=user_id, parentId=folder, searchTerm=text or None,
+                                               includeItemTypes=item_type, limit=limit)]
+
+    def ordered_ids(self, user_id: str, folder: str, item_type: str, **params: Any) -> tuple[str, ...]:
+        """IDs einer Bibliothek in der gewünschten Sortierung und Filterung (ohne Nutzerdaten und Bilder)."""
+        return tuple(norm_id(i["Id"]) for i in self._items(
+            "/Items", userId=user_id, parentId=folder, IncludeItemTypes=item_type, Recursive="true", collapseBoxSetItems="false",
+            EnableUserData="false", EnableImages="false", EnableTotalRecordCount="false", **params))
+
     # ---- Wiedergabe --------------------------------------------------------
 
     def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
@@ -175,6 +206,15 @@ class Jellyfin:
             raise JellyfinError(e.code) from None
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             raise JellyfinError(0) from None
+
+    def report_stopped(self, device_id: str, item_id: str, play_session: str) -> None:
+        """Wiedergabe beendet: Jellyfin räumt die Umwandlung auf."""
+        self.call("POST", "/Sessions/Playing/Stopped", device_id=device_id,
+                  body={"ItemId": item_id, "PlaySessionId": play_session})
+
+    def report_ping(self, device_id: str, play_session: str) -> None:
+        """Wiedergabe läuft noch: Jellyfin hält die Umwandlung am Leben."""
+        self.call("POST", "/Sessions/Playing/Ping", device_id=device_id, playSessionId=play_session)
 
     def user_data(self, user_id: str, item_id: str) -> dict:
         return self.get(f"/UserItems/{item_id}/UserData", userId=user_id) or {}

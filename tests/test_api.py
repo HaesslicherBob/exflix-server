@@ -486,14 +486,15 @@ def test_catalog_finds_hdr_and_prefers_enabled_library(tmp_path):
     from recommender.catalog import Catalog
 
     class Jf:
-        def get(self, path, **q):
-            if path == "/Library/VirtualFolders":
-                return [{"ItemId": LIB, "CollectionType": "movies", "LibraryOptions": {"Enabled": False}},
-                        {"ItemId": LIB_SMALL, "CollectionType": "movies", "LibraryOptions": {"Enabled": True}}]
+        def folders(self):
+            return [{"ItemId": LIB, "CollectionType": "movies", "LibraryOptions": {"Enabled": False}},
+                    {"ItemId": LIB_SMALL, "CollectionType": "movies", "LibraryOptions": {"Enabled": True}}]
+
+        def movie_page(self, folder, start, limit):
             film = lambda i, tmdb, *s: {"Id": i, "ProviderIds": {"Tmdb": tmdb}, "MediaSources": list(s)}
-            return {"Items": [film("1" * 32, "7", source("1", width=3840, range_="DOVIWithHDR10")), film("2" * 32, "8", source("1", range_="HDR10"))]
-                    if q["parentId"] == LIB else
-                    [film("3" * 32, "7", {"Name": "2 Stream 4K", "Protocol": "Http"}), film("4" * 32, "8", {"Name": "2 Stream", "Protocol": "Http"})]}
+            return ([film("1" * 32, "7", source("1", width=3840, range_="DOVIWithHDR10")), film("2" * 32, "8", source("1", range_="HDR10"))]
+                    if folder == LIB else
+                    [film("3" * 32, "7", {"Name": "2 Stream 4K", "Protocol": "Http"}), film("4" * 32, "8", {"Name": "2 Stream", "Protocol": "Http"})])
 
     c = Catalog(Jf(), tmp_path / "c.json", pause=0)
     c.build()
