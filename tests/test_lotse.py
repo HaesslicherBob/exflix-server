@@ -49,7 +49,9 @@ def lotse():
         if pfad.endswith("/stand"):
             return {"stand": KATALOG["stand"]}
         if pfad.startswith("/intern/profile"):
-            return [{"id": "0f" * 16, "name": "Markus"}]
+            return [{"id": "0f" * 16, "name": "Markus", "max_alter": None}, {"id": "0e" * 16, "name": "Luke", "max_alter": 8}]
+        if pfad.startswith("/intern/katalog/erlaubt"):
+            return {"stand": "s1", "max_alter": 8, "ids": [S]}
         if pfad.startswith("/intern/nutzerdaten"):
             return {**nutzer, "serien": serien_von(KATALOG, nutzer["daten"])}
         if pfad.startswith("/intern/wiedergabe"):
@@ -124,7 +126,7 @@ def test_bibliotheken_und_ordnung(lotse):
     film_ordner = lotse.folders()[0]["ItemId"]
     assert [x["Name"] for x in lotse.movie_page(film_ordner, 0, 10)] == ["Alter Film", "Matrix"]
     assert lotse.ordered_ids("u", film_ordner, "Movie", sortBy="SortName") == ("3" * 32, M)
-    assert [u["Name"] for u in lotse.users()] == ["Markus"]
+    assert [u["Name"] for u in lotse.users()] == ["Markus", "Luke"]
     assert lotse.query(parentId=lotse.folders()[1]["ItemId"], IncludeItemTypes="Series", Limit=0)[1] == 1
 
 
@@ -293,3 +295,20 @@ def test_profile_mit_rolle_und_alter(lotse, monkeypatch):
     lotse.auffrischen(erzwingen=True)
     u = {x["Name"]: x["Policy"] for x in lotse.users()}
     assert u["Luke"] == {"IsAdministrator": False, "MaxParentalAge": 8} and u["markus"]["IsAdministrator"] is True
+
+
+def test_altersgrenze_im_lotse_modus(lotse):
+    kind, gross = "0e" * 16, "0f" * 16
+    film = "Movie,Series"
+    assert {x["Id"] for x in lotse.query(userId=gross, includeItemTypes=film)[0]} == {M, "3" * 32, S}, "ohne Grenze alles"
+    treffer, n = lotse.query(userId=kind, includeItemTypes=film)
+    assert n == 1 and treffer[0]["Id"] == S, "nur erlaubte Titel"
+    assert lotse.newest_ids(kind, 10) == [S] and lotse.newest_ids(gross, 10) != [S]
+    assert lotse.genre_names(kind, kennung("bibliothek", "Movie"), "Movie") == []
+    with pytest.raises(JellyfinError):
+        lotse.item(kind, M)
+    assert lotse.item(kind, S)["Id"] == S and lotse.items_by_ids(kind, [M, S]).keys() == {S}
+    assert lotse.seasons(kind, M) == [] and lotse.episodes(kind, S) and lotse.similar(kind, S) == []
+    n_vorher = sum(1 for a in lotse.aufrufe if "erlaubt" in str(a))
+    lotse.query(userId=kind, includeItemTypes=film)
+    assert sum(1 for a in lotse.aufrufe if "erlaubt" in str(a)) == n_vorher, "Liste wird gemerkt"
