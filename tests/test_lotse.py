@@ -74,6 +74,12 @@ def test_filme_serien_und_form(lotse):
     assert card(lotse.item("u", "3" * 32)).images.poster is None, "ohne Poster kein Bild"
     assert film["BackdropImageTags"] == [] and card(film).images.card == card(film).images.poster, "Film: Karte = Poster, kein Hintergrund"
     assert lotse.item("u", S)["BackdropImageTags"] == ["b"]
+    KATALOG["titel"][0]["meta"]["hintergrund"] = "/hg.jpg"
+    lotse.auffrischen(erzwingen=True)
+    try:
+        assert lotse.item("u", M)["BackdropImageTags"] == ["b"], "Film mit Hintergrundpfad meldet einen Hintergrund"
+    finally:
+        del KATALOG["titel"][0]["meta"]["hintergrund"]
     with pytest.raises(JellyfinError):
         lotse.item("u", "0" * 32)
 
