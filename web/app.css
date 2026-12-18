@@ -24,12 +24,12 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .btn { display: inline-flex; align-items: center; min-height: 3.6rem; padding: 0 1.8rem; border-radius: .5rem;
   background: rgba(60, 60, 68, .85); font-weight: 600; white-space: nowrap; border: .2rem solid transparent; }
 .btn.primary { background: var(--accent); color: #fff; }
-.btn:focus { background: var(--focus); color: #111; }
+.btn:focus-visible { background: var(--focus); color: #111; }
 .btn[aria-pressed="true"] { border-color: var(--accent); }
 .icon { flex: none; width: 1.7rem; height: 1.7rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon text { font: 700 8px system-ui, sans-serif; text-anchor: middle; fill: currentColor; stroke: none; }
 .icon .cut { stroke: #2c2c32; }
-.btn:focus .icon .cut { stroke: #fff; }
+.btn:focus-visible .icon .cut { stroke: #fff; }
 .icon + .label { margin-left: .7rem; }
 .btn.bare { position: relative; justify-content: center; min-width: 3.6rem; padding: 0; }
 .buttons { display: flex; flex-wrap: wrap; gap: 1rem; }
@@ -43,7 +43,7 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .brand b { color: var(--accent); }
 .nav .btn { min-height: 3rem; background: rgba(20, 20, 22, .6); }
 .detail .nav .btn { background: rgba(60, 60, 68, .85); }
-.nav .btn:focus, .detail .nav .btn:focus { background: var(--focus); }
+.nav .btn:focus-visible, .detail .nav .btn:focus-visible { background: var(--focus); }
 
 /* Großes Bild im Hintergrund */
 .backdrop { position: absolute; top: 0; right: 0; width: 78%; height: 34rem; overflow: hidden; }
@@ -80,9 +80,9 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .card .name { display: block; margin-top: .6rem; font-size: 1.2rem; line-height: 1.3; color: var(--muted); overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis; }
 .card .sub { display: block; font-size: 1.1rem; line-height: 1.25; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.card:focus { z-index: 2; }
-.card:focus .pic { transform: scale(1.07); box-shadow: 0 0 0 .28rem var(--focus); }
-.card:focus .name { color: var(--text); }
+.card:focus-visible { z-index: 2; }
+.card:focus-visible .pic { transform: scale(1.07); box-shadow: 0 0 0 .28rem var(--focus); }
+.card:focus-visible .name { color: var(--text); }
 .bar { position: absolute; left: .6rem; right: .6rem; bottom: .6rem; height: .4rem; border-radius: .2rem; background: rgba(255, 255, 255, .35); }
 .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .seen { position: absolute; top: .6rem; right: .6rem; padding: .1rem .7rem; border-radius: .3rem; background: rgba(0, 0, 0, .75); font-size: 1rem; }
@@ -98,8 +98,8 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .profile span { display: flex; align-items: center; justify-content: center; width: 13rem; height: 13rem; margin-bottom: 1.2rem;
   border-radius: 1rem; overflow: hidden; font-size: 5rem; font-weight: 700; color: #fff; transition: transform .14s ease-out; }
 .profile img { width: 100%; height: 100%; object-fit: cover; }
-.profile:focus { color: var(--text); }
-.profile:focus span { transform: scale(1.06); box-shadow: 0 0 0 .35rem var(--focus); }
+.profile:focus-visible { color: var(--text); }
+.profile:focus-visible span { transform: scale(1.06); box-shadow: 0 0 0 .35rem var(--focus); }
 
 /* Detailseite */
 .detail > div:not(.backdrop) { position: relative; }
@@ -133,8 +133,8 @@ h2.note { font-size: 1.7rem; }
 .letters { display: flex; justify-content: space-between; padding: 1.2rem var(--safe-x) .4rem; overflow-x: auto; scrollbar-width: none; }
 .letters::-webkit-scrollbar, .seasons::-webkit-scrollbar { display: none; }
 .letters .btn { flex: none; justify-content: center; min-width: 3rem; min-height: 3rem; padding: 0 .4rem; background: none; color: var(--muted); }
-.letters .btn:focus { background: var(--focus); color: #111; }
-.letters .btn[aria-pressed="true"]:not(:focus) { color: var(--text); }
+.letters .btn:focus-visible { background: var(--focus); color: #111; }
+.letters .btn[aria-pressed="true"]:not(:focus-visible) { color: var(--text); }
 .grid.posters { --card: 11.2rem; grid-template-columns: repeat(auto-fill, var(--card)); }
 .poster .pic { height: calc(var(--card) * 1.5); }
 .drawer { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: 38rem; max-width: 92vw; padding: var(--safe-y) 2.4rem;
@@ -142,13 +142,13 @@ h2.note { font-size: 1.7rem; }
 .drawer h2 { margin: 1rem 0 1.2rem; font-size: 2.2rem; }
 .drawer .list { flex: 1; margin: 0 -.6rem; padding: 0 .6rem; }
 .drawer .btn { display: flex; width: 100%; min-height: 3.6rem; padding: .5rem 1.4rem; background: none; white-space: normal; }
-.drawer .btn:focus { background: var(--focus); }
+.drawer .btn:focus-visible { background: var(--focus); }
 .drawer .btn .value { margin-left: auto; padding-left: 1.4rem; color: var(--muted); text-align: right; font-weight: 400; }
-.drawer .btn:focus .value { color: #444; }
+.drawer .btn:focus-visible .value { color: #444; }
 .drawer .btn .tick { flex: none; width: 1.8rem; height: 1.8rem; margin-right: 1.2rem; border: .2rem solid var(--muted); border-radius: .35rem; }
 .drawer .btn[aria-pressed] { border-color: transparent; }
 .drawer .btn[aria-pressed="true"] .tick { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 .3rem #18181b; }
-.drawer .btn[aria-pressed="true"]:focus .tick { box-shadow: inset 0 0 0 .3rem #fff; }
+.drawer .btn[aria-pressed="true"]:focus-visible .tick { box-shadow: inset 0 0 0 .3rem #fff; }
 .drawer input { width: 100%; height: 4rem; margin-bottom: 1rem; padding: 0 1.4rem; border: .25rem solid var(--surface-2); border-radius: .5rem; background: var(--surface); }
 .drawer input:focus { border-color: var(--focus); }
 
@@ -176,21 +176,21 @@ h2.note { font-size: 1.7rem; }
 .seek span { display: block; position: relative; height: .5rem; border-radius: .3rem; background: rgba(255, 255, 255, .3); }
 .seek i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
 .seek b { position: absolute; top: 50%; width: 1.3rem; height: 1.3rem; margin: -.65rem 0 0 -.65rem; border-radius: 50%; background: var(--accent); }
-.seek:focus b { background: var(--focus); box-shadow: 0 0 0 .35rem var(--accent); }
+.seek:focus-visible b { background: var(--focus); box-shadow: 0 0 0 .35rem var(--accent); }
 .player footer .buttons { margin-top: .6rem; align-items: center; }
 .player .btn.bare { min-width: 4.4rem; min-height: 4.4rem; border-radius: 50%; }
 .player .btn.bare .icon { width: 2.3rem; height: 2.3rem; }
 .player .btn.bare::after { content: attr(aria-label); position: absolute; bottom: calc(100% + .5rem); left: 0; padding: .2rem .9rem; border-radius: .4rem;
   background: rgba(0, 0, 0, .85); color: #fff; font-size: 1.2rem; white-space: nowrap; visibility: hidden; }
 .player .gap ~ .btn.bare::after { left: auto; right: 0; }
-.player .btn.bare:focus::after, .player .btn.bare:hover::after { visibility: visible; }
+.player .btn.bare:focus-visible::after, .player .btn.bare:hover::after { visibility: visible; }
 .player .gap { flex: 1; }
 .player .wait { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
 .menu { position: absolute; z-index: 4; right: var(--safe-x); bottom: 12rem; width: 40rem; max-width: 86vw; max-height: 60vh;
   padding: 1.4rem; border-radius: .8rem; background: #18181b; overflow-y: auto; }
 .menu h2 { font-size: 1.5rem; margin-bottom: .8rem; }
 .menu .btn { display: flex; width: 100%; min-height: 3.4rem; padding: .5rem 1.4rem; background: none; white-space: normal; }
-.menu .btn:focus { background: var(--focus); }
+.menu .btn:focus-visible { background: var(--focus); }
 .spinner { width: 4.4rem; height: 4.4rem; margin-bottom: 1.6rem; border: .45rem solid rgba(255, 255, 255, .25); border-top-color: #fff;
   border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
@@ -225,7 +225,7 @@ h2.note { font-size: 1.7rem; }
 .versions .seasons { padding: .6rem 0 0; }
 .btn .note { margin-left: .6rem; font-size: .85em; font-weight: 400; opacity: .8; }
 .btn.off { opacity: .55; }
-.btn.off:focus { opacity: 1; }
+.btn.off:focus-visible { opacity: 1; }
 .version-info { margin-top: .6rem; min-height: 3em; line-height: 1.5; }
 .version-info strong { color: var(--accent); }
 
