@@ -210,7 +210,7 @@ class Lotse:
         film = t["art"] == "film"
         leute = [{"Id": kennung("person", p["name"]), "Name": p["name"], "Role": p.get("rolle") or None, "Type": "Actor"} for p in m.get("besetzung") or []]
         leute += [{"Id": kennung("person", n), "Name": n, "Type": "Director"} for n in m.get("regie") or []]
-        # Filme haben (noch) kein Hintergrundbild (nur Datei, keine TMDB-Quelle): Karte und Hero fallen dann aufs Poster zurück
+        # Filme melden einen Hintergrund nur, wenn die Metadaten einen Pfad haben (`hintergrund`); sonst fallen Karte und Hero aufs Poster zurück
         dto = {"Id": t["id"], "Name": t["name"], "SortName": t["name"].casefold(), "Type": "Movie" if film else "Series",
                "ProductionYear": t.get("jahr"), "Overview": m.get("beschreibung") or None, "Genres": m.get("genres") or [],
                "OfficialRating": m.get("freigabe") or None, "CommunityRating": m.get("bewertung"), "OriginalTitle": m.get("original") or None,
@@ -219,7 +219,7 @@ class Lotse:
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),
                "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")) if film else None,
                "ImageTags": {"Primary": "p"} if t.get("poster") else {},
-               "BackdropImageTags": ["b"] if t.get("poster") and not film else [], "UserData": {}, "Tags": []}
+               "BackdropImageTags": ["b"] if t.get("poster") and (not film or m.get("hintergrund")) else [], "UserData": {}, "Tags": []}
         if film:
             dto["MediaSources"] = self._quellen(t, t.get("fassungen") or [])
         else:
