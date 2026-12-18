@@ -72,6 +72,8 @@ def test_filme_serien_und_form(lotse):
     assert (c.title, c.year, c.genres, c.images.poster is not None) == ("Matrix", 1999, ["Action", "SciFi"], True)
     assert "FSK 16" in c.meta and "★ 8,2" in c.meta
     assert card(lotse.item("u", "3" * 32)).images.poster is None, "ohne Poster kein Bild"
+    assert film["BackdropImageTags"] == [] and card(film).images.card == card(film).images.poster, "Film: Karte = Poster, kein Hintergrund"
+    assert lotse.item("u", S)["BackdropImageTags"] == ["b"]
     with pytest.raises(JellyfinError):
         lotse.item("u", "0" * 32)
 
