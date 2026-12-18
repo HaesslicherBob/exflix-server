@@ -40,17 +40,25 @@ KATALOG = {"stand": "s1", "weiter": None, "titel": [
 @pytest.fixture
 def lotse():
     aufrufe = []
+    nutzer = {"daten": {}, "favoriten": []}
+    wiedergabe = {"weg": "direkt", "adresse": "/p/x.mkv"}
 
-    def fetch(pfad):
-        aufrufe.append(pfad)
+    def fetch(pfad, methode="GET", body=None):
+        aufrufe.append(pfad if methode == "GET" else (methode, pfad, body))
         if pfad.endswith("/stand"):
             return {"stand": KATALOG["stand"]}
         if pfad.startswith("/intern/profile"):
-            return [{"id": "p" * 32, "name": "Markus"}]
+            return [{"id": "0f" * 16, "name": "Markus"}]
+        if pfad.startswith("/intern/nutzerdaten"):
+            return nutzer
+        if pfad.startswith("/intern/wiedergabe"):
+            return wiedergabe
+        if pfad.startswith("/intern/hls"):
+            return {"ok": True}
         return KATALOG
     t = [0.0]
     lo = Lotse("http://x", "t", fetch, now=lambda: t[0])
-    lo.aufrufe, lo.zeit = aufrufe, t
+    lo.aufrufe, lo.zeit, lo.nutzer, lo.wiedergabe = aufrufe, t, nutzer, wiedergabe
     return lo
 
 
@@ -99,7 +107,8 @@ def test_suche_filter_sortierung(lotse):
     assert q(genres="Action", sortBy="SortName") == ["7 vs. Wild", "Matrix"] and q(genres="Doku") == ["7 vs. Wild"]
     assert q(years="1970,1999", includeItemTypes="Movie", sortBy="SortName") == ["Alter Film", "Matrix"]
     assert q(minCommunityRating=7.5) == ["Matrix"] and q(nameStartsWith="M") == ["Matrix"] and q(nameLessThan="A") == ["7 vs. Wild"]  # „#“: Titel vor „A“
-    assert lotse.query(includeItemTypes="Movie", Limit=1, StartIndex=1, sortBy="SortName") == ([lotse.item("u", M)], 2), "Seite und Gesamtzahl"
+    seite, gesamt = lotse.query(includeItemTypes="Movie", Limit=1, StartIndex=1, sortBy="SortName")
+    assert ([x["Id"] for x in seite], gesamt) == ([M], 2), "Seite und Gesamtzahl"
     assert q(includeItemTypes="Movie", sortBy="CommunityRating,SortName", sortOrder="Descending,Ascending")[0] == "Matrix"
     assert sorted(q(sortBy="Random")) == sorted(["Matrix", "Alter Film", "7 vs. Wild"])
     assert lotse.newest_ids(None, 2) == [S, M]
@@ -127,26 +136,102 @@ def test_stand_wird_hoechstens_alle_30_sekunden_erfragt(lotse):
     assert lotse.aufrufe.count("/intern/katalog/stand") == 2 and sum(a.startswith("/intern/katalog?") for a in lotse.aufrufe) == 1, "gleicher Stand: nicht neu lesen"
 
 
-def test_spaeteres_ist_ausdruecklich_nicht_da(lotse):
-    for f in (lambda: lotse.resume("u", "f"), lambda: lotse.set_flag("u", M, "played", True), lambda: lotse.playback_info("u", M, {}, "d")):
-        with pytest.raises(NichtUmgesetzt):
-            f()
+def test_nicht_umgesetzte_filter(lotse):
     with pytest.raises(NichtUmgesetzt):
-        lotse.query(filters="IsPlayed")
+        lotse.query(isHd="true")
+
+
+def test_wiedergabe_direkt_und_hls(lotse):
+    profil = {"DirectPlayProfiles": [{"Container": "mp4,mkv"}]}
+    r = lotse.playback_info(U, M, {"DeviceProfile": profil, "MediaSourceId": "c" * 32, "StartTimeTicks": 90 * 10_000_000, "AudioStreamIndex": 2}, "d")
+    q = r["MediaSources"][0]
+    assert q["SupportsDirectPlay"] is True and "TranscodingUrl" not in q and len(r["PlaySessionId"]) == 32
+    frage = [a for a in lotse.aufrufe if isinstance(a, str) and a.startswith("/intern/wiedergabe")][-1]
+    assert "geraet=nokia" in frage and "start=90.0" in frage and "ton=2" in frage and "/intern/wiedergabe/m" + ("c" * 3) in frage
+    lotse.wiedergabe.clear()
+    lotse.wiedergabe.update({"weg": "umpacken", "sitzung": "ab" * 8, "adresse": "/intern/hls/x/index.m3u8"})
+    r = lotse.playback_info(U, M, {"DeviceProfile": {"DirectPlayProfiles": [{"Container": "mp4"}]}}, "d")
+    assert r["MediaSources"][0]["TranscodingUrl"] == "/hls?sid=" + "ab" * 8 and r["MediaSources"][0]["SupportsDirectPlay"] is False
+    assert "geraet=browser" in [a for a in lotse.aufrufe if isinstance(a, str) and a.startswith("/intern/wiedergabe")][-1]
+    lotse.report_stopped("d", M, r["PlaySessionId"])
+    assert ("DELETE", "/intern/hls/" + "ab" * 8, None) in lotse.aufrufe
+    lotse.report_stopped("d", M, r["PlaySessionId"])   # zweites Mal: nichts mehr zu beenden
+    assert lotse.aufrufe.count(("DELETE", "/intern/hls/" + "ab" * 8, None)) == 1
+    with pytest.raises(JellyfinError):
+        lotse.playback_info(U, M, {"MediaSourceId": "d" * 32}, "d")   # NAS-Fassung ist offline
+    assert lotse.quelle(M)["Id"] == "c" * 32 and lotse.quelle(F1)["Id"] == "9" * 32 and lotse.quelle("0" * 32) is None
+
+
+U = "0f" * 16
+
+
+def test_userdata_an_titeln_und_serien(lotse):
+    lotse.nutzer.update({"daten": {M: {"position_ms": 600_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-02"},
+                                   F1: {"position_ms": 0, "gesehen": True, "anzahl": 2, "zuletzt": "2026-12-03"},
+                                   F2: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-04"}}, "favoriten": [M]})
+    film = lotse.item(U, M)
+    assert film["UserData"] == {"Played": False, "PlaybackPositionTicks": 600_000 * 10_000, "PlayCount": 0, "IsFavorite": True, "LastPlayedDate": "2026-12-02"}
+    c = card(film)
+    assert (c.favorite, c.play_label, c.progress_text.startswith("Noch")) == (True, "Fortsetzen", True)
+    serie = lotse.item(U, S)
+    assert serie["UserData"]["Played"] is True and serie["UserData"]["LastPlayedDate"] == "2026-12-04"
+    assert lotse.seasons(U, S)[0]["UserData"]["Played"] is True
+    assert lotse.item("", M)["UserData"] == {}, "ohne Profil kein UserData"
+
+
+def test_weiterschauen_und_naechste_folge(lotse):
+    lotse.nutzer.update({"daten": {M: {"position_ms": 600_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-02"},
+                                   F1: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-03"}}, "favoriten": []})
+    lib_f, lib_s = (f["ItemId"] for f in lotse.folders())
+    assert [x["Id"] for x in lotse.resume(U, lib_f)] == [M] and lotse.resume(U, lib_s) == []
+    assert [x["Id"] for x in lotse.next_up_all(U, lib_s)] == [F2] and lotse.next_up_all(U, lib_f) == []
+    assert lotse.next_up(U, S)["Id"] == F2
+    assert lotse.series_last_played(U, S) == "2026-12-03"
+    assert [x["Id"] for x in lotse.recently_played(U)] == [F1]
+    lotse.nutzer["daten"][F2] = {"position_ms": 120_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-05"}
+    lotse._nd.clear()
+    assert [x["Id"] for x in lotse.resume(U, lib_s)] == [F2] and lotse.next_up_all(U, lib_s) == [], "laufende Folge steht bei Weiterschauen"
+    assert lotse.next_up(U, S)["Id"] == F2
+    lotse.nutzer["daten"] = {}
+    lotse._nd.clear()
+    assert lotse.next_up(U, S)["Id"] == F1, "ohne Verlauf die erste Folge"
+
+
+def test_filter_und_sortierung_nach_nutzerdaten(lotse):
+    lotse.nutzer.update({"daten": {M: {"position_ms": 0, "gesehen": True, "anzahl": 3, "zuletzt": "2026-12-02"},
+                                    "3" * 32: {"position_ms": 60_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-03"}}, "favoriten": ["3" * 32]})
+    q = lambda **p: [x["Name"] for x in lotse.query(userId=U, includeItemTypes="Movie", **p)[0]]
+    assert q(filters="IsPlayed") == ["Matrix"] and q(filters="IsUnplayed") == ["Alter Film"]
+    assert q(filters="IsFavorite") == ["Alter Film"] and q(filters="IsResumable") == ["Alter Film"]
+    assert q(sortBy="PlayCount", sortOrder="Descending")[0] == "Matrix" and q(sortBy="DatePlayed", sortOrder="Descending")[0] == "Alter Film"
+    with pytest.raises(NichtUmgesetzt):
+        lotse.query(includeItemTypes="Movie", filters="IsPlayed")
+
+
+def test_schreiben_geht_an_den_medienlotsen(lotse):
+    lotse.set_flag(U, M, "favorite", True)
+    lotse.set_flag(U, S, "played", True)
+    lotse.save_user_data(U, M, {"PlaybackPositionTicks": 900_000 * 10_000})
+    lotse.save_user_data(U, M, {"Played": True, "PlayCount": 1})
+    puts = [a for a in lotse.aufrufe if isinstance(a, tuple)]
+    assert puts[0] == ("PUT", "/intern/status", {"profil": U, "titel": M, "favorit": True})
+    assert [a[2]["titel"] for a in puts[1:3]] == [F1, F2], "Serie als gesehen: jede Folge"
+    assert puts[3][1:] == ("/intern/fortschritt", {"profil": U, "titel": M, "ereignis": "progress", "position_ms": 900_000, "dauer_ms": 136 * 60_000})
+    assert puts[4][2]["ereignis"] == "stop" and puts[4][2]["position_ms"] == puts[4][2]["dauer_ms"] == 136 * 60_000
 
 
 def test_vergleich_findet_unterschiede(lotse):
     import copy
     from recommender.vergleich import vergleiche
 
-    anderer = Lotse("http://y", "t", lambda p: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else copy.deepcopy(KATALOG), now=lambda: 0.0)
+    anderer = Lotse("http://y", "t", lambda p, *a: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else {"daten": {}, "favoriten": []} if "nutzerdaten" in p else copy.deepcopy(KATALOG), now=lambda: 0.0)
     gleich = vergleiche(anderer, lotse, "u", "u")
     assert all(b["ok"] for b in gleich.values()), gleich
     k = copy.deepcopy(KATALOG)
     k["titel"][1]["meta"] = {"genres": ["Krimi"]}                 # anderes Genre
     k["titel"][2]["folgen"].pop()                               # eine Folge fehlt
     k["titel"].append({**k["titel"][0], "id": "7" * 32, "tmdb": 77, "name": "Neu"})   # Titel nur dort
-    schief = Lotse("http://z", "t", lambda p: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else k, now=lambda: 0.0)
+    schief = Lotse("http://z", "t", lambda p, *a: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else {"daten": {}, "favoriten": []} if "nutzerdaten" in p else k, now=lambda: 0.0)
     b = vergleiche(anderer, schief, "u", "u")
     assert not b["titel_Movie"]["ok"] and b["titel_Movie"]["nur_lotse"] == ["77"]
     assert not b["genres_Movie"]["ok"] and not b["folgen"]["ok"] and b["folgen"]["abweichend_je_tmdb"] == {"9": (2, 1)}

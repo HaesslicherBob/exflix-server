@@ -40,11 +40,15 @@ Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
 | `set_flag(user_id, item_id, flag, on)` | `None` |  |
 | `save_user_data(user_id, item_id, data)` | `None` |  |
 
-## Zweiter Unterbau: `recommender/lotse.py` (A03, nur lesender Teil)
+## Zweiter Unterbau: `recommender/lotse.py` (A03/A04)
 
-`Lotse` erfüllt dieselben Methoden aus dem Medienlotsen-Katalog (`/intern/katalog`, braucht dessen PR „A03: Metadaten und Staffeln im Katalog“)
-und liefert Jellyfins Datenform, damit `present.py` unverändert arbeitet. Umgesetzt: `users`, `folders`, `item`, `items_by_ids`, `query`,
-`ordered_ids`, `newest_ids`, `movie_page`, `genre_names`, `filter_values`, `studio_names`, `seasons`, `episodes`, `next_up`, `episode_after`,
-`similar`, `first_bytes`. Alles mit Nutzerdaten (`resume`, `next_up_all`, `series_last_played`, `recently_played`, `user_data`, `set_flag`,
-`save_user_data`, Filter `Filters=`) und die Wiedergabe (`playback_info`, `report_*`) löst `NichtUmgesetzt` aus (A04/A07). Noch nicht in
-`main.py` verdrahtet: Jellyfin bleibt der Standard. `python -m recommender.vergleich` vergleicht beide Seiten lesend (Titelmengen, Genres, Folgen, Neueste).
+`Lotse` erfüllt dieselben Methoden aus dem Medienlotsen (`/intern/katalog`, `/intern/nutzerdaten`, `/intern/status`, `/intern/fortschritt`)
+und liefert Jellyfins Datenform, damit `present.py` und `library.py` unverändert bleiben. Umgesetzt: Titel, Staffeln, Folgen, Fassungen mit Spuren,
+Suche, Filter (auch Gesehen/Ungesehen/Favoriten/Angefangen), Sortierung (auch nach zuletzt gesehen und Anzahl), Neueste, Ähnliche, Weiterschauen,
+nächste Folge, Gesehen und Favoriten markieren, Fortschritt, NAS-Offline-Erkennung und Wiedergabe (`playback_info` fragt `/intern/wiedergabe/<marke>`; Datei,
+HLS und Untertitel gehen über `media_lotse.py` durch). Nicht umgesetzt (löst `NichtUmgesetzt` aus, in der API 501): Filter nach Untertiteln und Bildklasse (A06), Tags.
+
+Einschalten: `EXFLIX_BACKEND=lotse`, `LOTSE_URL`, `LOTSE_TOKEN` (der Schlüssel aus dem Medienlotsen unter `/api/katalog/zugang`). Standard bleibt Jellyfin.
+Bilder gehen über `media_lotse.py` an `/img/` des Medienlotsen. Die Titelliste für Empfehlungen
+(`Index`) baut `Lotse.index_daten()` aus dem Katalog statt aus `jellyfin.db`.
+`python -m recommender.vergleich` vergleicht beide Seiten lesend (Titelmengen, Genres, Folgen, Neueste).

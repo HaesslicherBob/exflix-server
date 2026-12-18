@@ -27,7 +27,9 @@ class Index:
         self.generated_at: str | None = None
 
     def load(self) -> "Index":
-        data = json.loads(self.path.read_text())
+        return self.load_data(json.loads(self.path.read_text()))
+
+    def load_data(self, data: dict) -> "Index":
         self.generated_at = data.get("generated_at")
         for raw in data.get("items") or []:
             it = {**raw, "id": norm_id(raw["id"])}

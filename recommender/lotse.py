@@ -1,9 +1,9 @@
 """Zweiter Unterbau neben Jellyfin: liest den Katalog des Medienlotsen (`/intern/katalog`) und liefert ihn in
 Jellyfins Datenform (BaseItemDto), damit `present.py`, `library.py` und `playback.py` unverändert bleiben.
 
-Stand A03 (nur lesender Teil): Titel, Staffeln, Folgen, Fassungen, Suche, Filter, Sortierung.
-Nutzerdaten (Weiterschauen, Gesehen, Favoriten) und die Wiedergabe-Aushandlung folgen mit A04/A07 und lösen
-vorerst `NichtUmgesetzt` aus.
+Stand A03/A04: Titel, Staffeln, Folgen, Fassungen, Suche, Filter, Sortierung sowie Nutzerdaten (Weiterschauen, nächste
+Folge, Gesehen, Favoriten, Fortschritt) über `/intern/nutzerdaten`, `/intern/status` und `/intern/fortschritt`.
+Wiedergabe: `playback_info` fragt `/intern/wiedergabe/<marke>` (Entscheidung direkt/HLS liegt im Medienlotsen).
 """
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _streams(a: dict | None) -> list[dict]:
 class Lotse:
     """Gleiche Methoden wie `Jellyfin`; `token` und `base` werden nur für den Abruf gebraucht."""
 
-    def __init__(self, base_url: str, token: str, fetch: Callable[[str], Any] | None = None, now: Callable[[], float] = time.monotonic):
+    def __init__(self, base_url: str, token: str, fetch: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
         self.base, self.token, self._now = base_url.rstrip("/"), token, now
         self._fetch = fetch or self._http
         self._lock = threading.Lock()
@@ -72,13 +72,20 @@ class Lotse:
         self._staffeln: dict[str, list[dict]] = {}
         self._folgen: dict[str, list[dict]] = {}
         self._profile: list[dict] = []
+        self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
+        self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
 
     # ---- Abruf und Aufbau ---------------------------------------------------
 
-    def _http(self, pfad: str) -> Any:
-        req = urllib.request.Request(self.base + pfad, headers={"Authorization": f"Bearer {self.token}"})
+    def _http(self, pfad: str, methode: str = "GET", body: Any = None) -> Any:
+        kopf = {"Authorization": f"Bearer {self.token}"}
+        daten = json.dumps(body).encode() if body is not None else None
+        if daten is not None:
+            kopf["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + pfad, data=daten, headers=kopf, method=methode)
         with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read())
+            raw = r.read()
+        return json.loads(raw) if raw.strip() else None
 
     def auffrischen(self, erzwingen: bool = False) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""
@@ -234,11 +241,25 @@ class Lotse:
         if p.get("searchterm"):
             worte = [w for w in re.split(r"\W+", str(p["searchterm"]).casefold()) if w]
             liste = [x for x in liste if all(any(t.startswith(w) for t in re.split(r"\W+", x["SortName"])) for w in worte)]
-        if p.get("filters") or p.get("hassubtitles") or p.get("ishd") is not None:
-            raise NichtUmgesetzt("Filter nach Nutzerdaten, Untertiteln und Bildklasse folgen mit A04/A06")
-        return self._sortiert(liste, p)
+        if p.get("hassubtitles") or p.get("ishd") is not None:
+            raise NichtUmgesetzt("Filter nach Untertiteln und Bildklasse folgen mit A06")
+        nd = self._daten(p.get("userid")) if p.get("userid") else None
+        for f in [f for f in str(p.get("filters") or "").split(",") if f]:
+            if nd is None:
+                raise NichtUmgesetzt("Filter nach Nutzerdaten brauchen ein Profil (userId)")
+            if f == "IsPlayed":
+                liste = [x for x in liste if self._gesehen(nd, x)]
+            elif f == "IsUnplayed":
+                liste = [x for x in liste if not self._gesehen(nd, x)]
+            elif f == "IsFavorite":
+                liste = [x for x in liste if x["Id"] in nd["favoriten"]]
+            elif f == "IsResumable":
+                liste = [x for x in liste if x["Type"] != "Series" and (nd["daten"].get(x["Id"], {}).get("position_ms") or 0) > 0 and not self._gesehen(nd, x)]
+            else:
+                raise NichtUmgesetzt(f"Filter {f}")
+        return self._sortiert(liste, p, nd)
 
-    def _sortiert(self, liste: list[dict], p: dict) -> list[dict]:
+    def _sortiert(self, liste: list[dict], p: dict, nd: dict | None = None) -> list[dict]:
         felder = [f for f in str(p.get("sortby") or "").lower().split(",") if f]
         richt = [r.lower() for r in str(p.get("sortorder") or "").split(",") if r]
         if felder and felder[0] == "random":
@@ -249,6 +270,8 @@ class Lotse:
                       "datelastcontentadded": lambda x: x.get("DateCreated") or "", "premieredate": lambda x: x.get("PremiereDate") or "",
                       "communityrating": lambda x: x.get("CommunityRating") or 0, "officialrating": lambda x: x.get("OfficialRating") or "",
                       "runtime": lambda x: x.get("RunTimeTicks") or 0}
+        if nd is not None:
+            schluessel |= {"dateplayed": lambda x: self._ud(nd, x)["LastPlayedDate"] or "", "playcount": lambda x: self._ud(nd, x)["PlayCount"]}
         for i in range(len(felder) - 1, -1, -1):      # stabil von der letzten zur ersten Sortierung
             f = felder[i]
             if f not in schluessel:
@@ -261,7 +284,7 @@ class Lotse:
         liste = self._treffer(p)
         start, limit = int(p.get("startindex") or 0), p.get("limit")
         teil = liste[start:start + int(limit)] if limit is not None else liste[start:]
-        return teil, len(liste)
+        return self._mit(p.get("userid"), teil), len(liste)
 
     def newest_ids(self, user_id: str | None, limit: int, tags: list[str] | None = None) -> list[str]:
         p = {"includeitemtypes": "Movie,Series", "sortby": "DateCreated", "sortorder": "Descending", "tags": tags}
@@ -298,17 +321,17 @@ class Lotse:
         from .jellyfin import JellyfinError
         self.auffrischen()
         try:
-            return self._items[item_id]
+            return self._mit(user_id, [self._items[item_id]])[0]
         except KeyError:
             raise JellyfinError(404) from None
 
     def items_by_ids(self, user_id: str, ids: list[str]) -> dict[str, dict]:
         self.auffrischen()
-        return {i: self._items[i] for i in ids if i in self._items}
+        return dict(zip((i for i in ids if i in self._items), self._mit(user_id, [self._items[i] for i in ids if i in self._items])))
 
     def seasons(self, user_id: str, series_id: str) -> list[dict]:
         self.auffrischen()
-        return list(self._staffeln.get(series_id, []))
+        return self._mit(user_id, list(self._staffeln.get(series_id, [])))
 
     def episodes(self, user_id: str, series_id: str, **params: Any) -> list[dict]:
         self.auffrischen()
@@ -321,12 +344,24 @@ class Lotse:
         if p.get("startitemid"):
             ids = [e["Id"] for e in liste]
             liste = liste[ids.index(p["startitemid"]):] if p["startitemid"] in ids else []
-        return liste[:int(p["limit"])] if p.get("limit") else list(liste)
+        return self._mit(user_id, liste[:int(p["limit"])] if p.get("limit") else list(liste))
 
     def next_up(self, user_id: str, series_id: str) -> dict | None:
-        """Ohne Nutzerdaten: die erste reguläre Folge (Staffel 1 vor Staffel 0)."""
-        folgen = self.episodes(user_id, series_id)
-        return next((e for e in folgen if e["ParentIndexNumber"]), folgen[0] if folgen else None)
+        """Wie Jellyfin: die angefangene Folge, sonst die nächste ungesehene nach der zuletzt gesehenen, sonst die erste reguläre."""
+        self.auffrischen()
+        folgen = self._folgen.get(series_id, [])
+        nd = self._daten(user_id) if user_id else {"daten": {}, "favoriten": set()}
+        beruehrt = [e for e in folgen if e["Id"] in nd["daten"] and (nd["daten"][e["Id"]].get("gesehen") or (nd["daten"][e["Id"]].get("position_ms") or 0) > 0)]
+        if beruehrt:
+            letzte = max(beruehrt, key=lambda e: nd["daten"][e["Id"]].get("zuletzt") or "")
+            if not nd["daten"][letzte["Id"]].get("gesehen"):
+                return self._mit(user_id, [letzte])[0]
+            nach = next((e for e in folgen if e["ParentIndexNumber"] and (e["ParentIndexNumber"], e["IndexNumber"]) > (letzte["ParentIndexNumber"], letzte["IndexNumber"])
+                         and not nd["daten"].get(e["Id"], {}).get("gesehen")), None)
+            if nach:
+                return self._mit(user_id, [nach])[0]
+        erste = next((e for e in folgen if e["ParentIndexNumber"]), folgen[0] if folgen else None)
+        return self._mit(user_id, [erste])[0] if erste else None
 
     def episode_after(self, user_id: str, episode: dict) -> dict | None:
         folgen = self.episodes(user_id, episode["SeriesId"], startItemId=episode["Id"], limit=2)
@@ -340,7 +375,7 @@ class Lotse:
             return []
         eigene = set(it["Genres"])
         kand = [(len(eigene & set(x["Genres"])), x) for i in self._folder[it["Type"]] if i != item_id for x in [self._items[i]]]
-        return [x for n, x in sorted(kand, key=lambda k: -k[0])[:limit] if n]
+        return self._mit(user_id, [x for n, x in sorted(kand, key=lambda k: -k[0])[:limit] if n])
 
     def first_bytes(self, item_id: str, source_id: str, count: int = 4096) -> bytes:
         """Platzhalter-Erkennung: Der Medienlotse weiß selbst, ob eine Fassung online ist."""
@@ -350,10 +385,188 @@ class Lotse:
                 return b"\x01" if q["Lotse"]["online"] else bytes(count)
         return b""
 
-    # ---- Später (A04/A07) ---------------------------------------------------------
+    def index_daten(self) -> dict:
+        """Inhalt für `Index.load_data`: dieselben Felder wie `db_index.py` aus der Jellyfin-Datenbank."""
+        self.auffrischen()
+        return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), "items": [
+            {"id": x["Id"], "name": x["Name"], "type": x["Type"], "year": x.get("ProductionYear"), "genres": "|".join(x["Genres"]),
+             "tmdb": x["ProviderIds"].get("Tmdb"), "imdb": x["ProviderIds"].get("Imdb"), "date_created": (x.get("DateCreated") or "")[:19]}
+            for k in ("Movie", "Series") for x in (self._items[i] for i in self._folder[k])]}
 
-    def resume(self, *a: Any, **k: Any):
-        raise NichtUmgesetzt("Weiterschauen: A04")
+    def bild_ziel(self, item_id: str, art: str) -> tuple[str, str, int | None] | None:
+        """Welches Bild des Medienlotsen zu (Titel, Primary|Backdrop|…) gehört: (Kennung, Art, Staffel) oder None."""
+        self.auffrischen()
+        it = self._items.get(item_id)
+        if not it:
+            return None
+        if art == "Backdrop":
+            return it.get("SeriesId") or it["Id"], "backdrop", None
+        if art != "Primary":
+            return None
+        if it["Type"] == "Season":
+            return it["SeriesId"], "poster", it["IndexNumber"]
+        return it["Id"], "thumb" if it["Type"] == "Episode" else "poster", None
 
-    next_up_all = series_last_played = recently_played = user_data = set_flag = save_user_data = resume
-    playback_info = report_stopped = report_ping = resume
+    # ---- Nutzerdaten ------------------------------------------------------------
+
+    def _daten(self, uid: str | None) -> dict:
+        """Nutzerdaten eines Profils, höchstens 5 Sekunden alt (Schreiben macht den Stand sofort ungültig)."""
+        if not uid:
+            return {"daten": {}, "favoriten": set()}
+        hit = self._nd.get(uid)
+        if hit and self._now() - hit[0] < 5:
+            return hit[1]
+        roh = self._fetch(f"/intern/nutzerdaten?profil={uid}")
+        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"])}
+        self._nd[uid] = (self._now(), nd)
+        return nd
+
+    def _folgen_ids(self, serie: str) -> list[str]:
+        return [e["Id"] for e in self._folgen.get(serie, [])]
+
+    def _gesehen(self, nd: dict, it: dict) -> bool:
+        if it["Type"] == "Series":
+            ids = self._folgen_ids(it["Id"])
+        elif it["Type"] == "Season":
+            ids = [e["Id"] for e in self._folgen.get(it["SeriesId"], []) if e["SeasonId"] == it["Id"]]
+        else:
+            return bool(nd["daten"].get(it["Id"], {}).get("gesehen"))
+        return bool(ids) and all(nd["daten"].get(i, {}).get("gesehen") for i in ids)
+
+    def _ud(self, nd: dict, it: dict) -> dict:
+        d = nd["daten"].get(it["Id"]) or {}
+        zuletzt = d.get("zuletzt")
+        if it["Type"] == "Series":
+            zuletzt = max((nd["daten"][i]["zuletzt"] for i in self._folgen_ids(it["Id"]) if i in nd["daten"] and nd["daten"][i].get("zuletzt")), default=None)
+        return {"Played": self._gesehen(nd, it), "PlaybackPositionTicks": int(d.get("position_ms") or 0) * TICKS // 1000,
+                "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["favoriten"], "LastPlayedDate": zuletzt}
+
+    def _mit(self, uid: str | None, items: list[dict]) -> list[dict]:
+        """Kopien mit `UserData` dieses Profils; ohne Profil bleibt der Katalogstand."""
+        if not uid:
+            return items
+        nd = self._daten(uid)
+        return [{**it, "UserData": self._ud(nd, it)} for it in items]
+
+    def user_data(self, user_id: str, item_id: str) -> dict:
+        return self.item(user_id, item_id)["UserData"]
+
+    def _alle_folgen(self) -> dict[str, dict]:
+        return {e["Id"]: e for fl in self._folgen.values() for e in fl}
+
+    def resume(self, user_id: str, folder: str, limit: int = 30) -> list[dict]:
+        """Angefangene Filme und Folgen, zuletzt gesehen zuerst."""
+        self.auffrischen()
+        nd = self._daten(user_id)
+        film = folder == kennung("bibliothek", "Movie")
+        quelle = {i: self._items[i] for i in self._folder["Movie"]} if film else self._alle_folgen()
+        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if i in quelle and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")), reverse=True)
+        return self._mit(user_id, [quelle[i] for _, i in treffer[:limit]])
+
+    def next_up_all(self, user_id: str, folder: str, limit: int = 20) -> list[dict]:
+        """Je Serie die nächste ungesehene Folge nach der zuletzt gesehenen; Serien mit laufender Folge fehlen (die steht bei „Weiterschauen“)."""
+        self.auffrischen()
+        if folder != kennung("bibliothek", "Series"):
+            return []
+        nd = self._daten(user_id)
+        out = []
+        for serie in self._folder["Series"]:
+            folgen = self._folgen.get(serie, [])
+            beruehrt = [(nd["daten"][e["Id"]].get("zuletzt") or "", e) for e in folgen
+                        if e["Id"] in nd["daten"] and (nd["daten"][e["Id"]].get("gesehen") or (nd["daten"][e["Id"]].get("position_ms") or 0) > 0)]
+            if not beruehrt or any(not nd["daten"][e["Id"]].get("gesehen") for _, e in beruehrt):
+                continue
+            zuletzt, letzte = max(beruehrt, key=lambda x: x[0])
+            nach = next((e for e in folgen if e["ParentIndexNumber"] and (e["ParentIndexNumber"], e["IndexNumber"]) > (letzte["ParentIndexNumber"], letzte["IndexNumber"])
+                         and not nd["daten"].get(e["Id"], {}).get("gesehen")), None)
+            if nach:
+                out.append((zuletzt, nach))
+        out.sort(key=lambda x: x[0], reverse=True)
+        return self._mit(user_id, [e for _, e in out[:limit]])
+
+    def series_last_played(self, user_id: str, series_id: str) -> str:
+        nd = self._daten(user_id)
+        return max((nd["daten"][i]["zuletzt"] or "" for i in self._folgen_ids(series_id) if i in nd["daten"] and nd["daten"][i].get("gesehen")), default="")
+
+    def recently_played(self, user_id: str, limit: int = 100) -> list[dict]:
+        """Zuletzt gesehene Filme und Folgen sowie ganz gesehene Serien, jüngste zuerst."""
+        self.auffrischen()
+        nd = self._daten(user_id)
+        quelle = {**{i: self._items[i] for i in self._folder["Movie"]}, **self._alle_folgen()}
+        treffer = [(d["zuletzt"] or "", i) for i, d in nd["daten"].items() if i in quelle and d.get("gesehen")]
+        for serie in self._folder["Series"]:
+            if self._gesehen(nd, self._items[serie]):
+                treffer.append((self.series_last_played(user_id, serie), serie))
+                quelle[serie] = self._items[serie]
+        treffer.sort(reverse=True)
+        return self._mit(user_id, [quelle[i] for _, i in treffer[:limit]])
+
+    def _schreiben(self, user_id: str, methode: str, pfad: str, body: dict) -> None:
+        self._fetch(pfad, methode, body)
+        self._nd.pop(user_id, None)
+
+    def set_flag(self, user_id: str, item_id: str, flag: str, on: bool) -> None:
+        it = self.item(user_id, item_id)
+        if flag == "favorite":
+            self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "favorit": on})
+            return
+        ziele = [e["Id"] for e in self._folgen.get(item_id, [])] if it["Type"] == "Series" else \
+            [e["Id"] for e in self._folgen.get(it["SeriesId"], []) if e["SeasonId"] == item_id] if it["Type"] == "Season" else [item_id]
+        for z in ziele:
+            self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": z, "gesehen": on})
+
+    def save_user_data(self, user_id: str, item_id: str, data: dict) -> None:
+        """Übersetzt Exflix' Schreibweise (Ticks, Played) in die Ereignisse des Medienlotsen."""
+        it = self.item(user_id, item_id)
+        laufzeit = int((it.get("RunTimeTicks") or (self._laufzeit(it) or 0)) // (TICKS // 1000)) or 3_600_000
+        if data.get("Played"):
+            self._schreiben(user_id, "POST", "/intern/fortschritt", {"profil": user_id, "titel": item_id, "ereignis": "stop",
+                                                                      "position_ms": laufzeit, "dauer_ms": laufzeit})
+        else:
+            ms = int((data.get("PlaybackPositionTicks") or 0) * 1000 // TICKS)
+            self._schreiben(user_id, "POST", "/intern/fortschritt", {"profil": user_id, "titel": item_id, "ereignis": "progress",
+                                                                      "position_ms": ms, "dauer_ms": laufzeit})
+
+    @staticmethod
+    def _laufzeit(it: dict) -> int | None:
+        return next((q["RunTimeTicks"] for q in it.get("MediaSources") or [] if q.get("RunTimeTicks")), None)
+
+    # ---- Wiedergabe (A07) -------------------------------------------------------------
+
+    def quelle(self, item_id: str, version: str | None = None) -> dict | None:
+        """Fassung eines Films oder einer Folge: die gewünschte, sonst die erste, die online ist."""
+        self.auffrischen()
+        it = self._items.get(item_id) or self._alle_folgen().get(item_id)
+        if not it:
+            return None
+        quellen = it.get("MediaSources") or []
+        if version:
+            return next((q for q in quellen if q["Id"] == version), None)
+        return next((q for q in quellen if q["Lotse"]["online"]), None)
+
+    def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
+        """Fragt den Medienlotsen, ob direkt gespielt wird oder HLS nötig ist (Entscheidung und ffmpeg liegen dort)."""
+        from urllib.parse import urlencode
+        from .jellyfin import JellyfinError
+        q = self.quelle(item_id, body.get("MediaSourceId"))
+        if not q or not q["Lotse"]["online"]:
+            raise JellyfinError(404)
+        container = ((body.get("DeviceProfile") or {}).get("DirectPlayProfiles") or [{}])[0].get("Container", "")
+        frage = {"geraet": "nokia" if "mkv" in container else "browser", "start": (body.get("StartTimeTicks") or 0) / TICKS}
+        for schluessel, name in (("AudioStreamIndex", "ton"), ("SubtitleStreamIndex", "untertitel")):
+            if body.get(schluessel) is not None:
+                frage[name] = body[schluessel]
+        r = self._fetch(f"/intern/wiedergabe/{q['Lotse']['marke']}?{urlencode(frage)}")
+        sitzung = uuid.uuid4().hex
+        if r["weg"] == "direkt":
+            return {"MediaSources": [{**q, "SupportsDirectPlay": True}], "PlaySessionId": sitzung}
+        self._hls[sitzung] = r["sitzung"]
+        return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
+
+    def report_stopped(self, device_id: str, item_id: str, play_session: str) -> None:
+        sid = self._hls.pop(play_session, None)
+        if sid:
+            self._fetch(f"/intern/hls/{sid}", "DELETE")
+
+    def report_ping(self, device_id: str, play_session: str) -> None:
+        """Der Medienlotse räumt Sitzungen selbst auf; ein Lebenszeichen ist dort nicht nötig."""
