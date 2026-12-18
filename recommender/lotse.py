@@ -3,7 +3,7 @@ Jellyfins Datenform (BaseItemDto), damit `present.py`, `library.py` und `playbac
 
 Stand A03/A04: Titel, Staffeln, Folgen, Fassungen, Suche, Filter, Sortierung sowie Nutzerdaten (Weiterschauen, nächste
 Folge, Gesehen, Favoriten, Fortschritt) über `/intern/nutzerdaten`, `/intern/status` und `/intern/fortschritt`.
-Die Wiedergabe-Aushandlung (`playback_info`, `report_*`) folgt mit A07 und löst vorerst `NichtUmgesetzt` aus.
+Wiedergabe: `playback_info` fragt `/intern/wiedergabe/<marke>` (Entscheidung direkt/HLS liegt im Medienlotsen).
 """
 from __future__ import annotations
 
@@ -73,6 +73,7 @@ class Lotse:
         self._folgen: dict[str, list[dict]] = {}
         self._profile: list[dict] = []
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
+        self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
 
     # ---- Abruf und Aufbau ---------------------------------------------------
 
@@ -530,9 +531,42 @@ class Lotse:
     def _laufzeit(it: dict) -> int | None:
         return next((q["RunTimeTicks"] for q in it.get("MediaSources") or [] if q.get("RunTimeTicks")), None)
 
-    # ---- Später (A07) ---------------------------------------------------------------
+    # ---- Wiedergabe (A07) -------------------------------------------------------------
 
-    def playback_info(self, *a: Any, **k: Any):
-        raise NichtUmgesetzt("Wiedergabe-Aushandlung: A07")
+    def quelle(self, item_id: str, version: str | None = None) -> dict | None:
+        """Fassung eines Films oder einer Folge: die gewünschte, sonst die erste, die online ist."""
+        self.auffrischen()
+        it = self._items.get(item_id) or self._alle_folgen().get(item_id)
+        if not it:
+            return None
+        quellen = it.get("MediaSources") or []
+        if version:
+            return next((q for q in quellen if q["Id"] == version), None)
+        return next((q for q in quellen if q["Lotse"]["online"]), None)
 
-    report_stopped = report_ping = playback_info
+    def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
+        """Fragt den Medienlotsen, ob direkt gespielt wird oder HLS nötig ist (Entscheidung und ffmpeg liegen dort)."""
+        from urllib.parse import urlencode
+        from .jellyfin import JellyfinError
+        q = self.quelle(item_id, body.get("MediaSourceId"))
+        if not q or not q["Lotse"]["online"]:
+            raise JellyfinError(404)
+        container = ((body.get("DeviceProfile") or {}).get("DirectPlayProfiles") or [{}])[0].get("Container", "")
+        frage = {"geraet": "nokia" if "mkv" in container else "browser", "start": (body.get("StartTimeTicks") or 0) / TICKS}
+        for schluessel, name in (("AudioStreamIndex", "ton"), ("SubtitleStreamIndex", "untertitel")):
+            if body.get(schluessel) is not None:
+                frage[name] = body[schluessel]
+        r = self._fetch(f"/intern/wiedergabe/{q['Lotse']['marke']}?{urlencode(frage)}")
+        sitzung = uuid.uuid4().hex
+        if r["weg"] == "direkt":
+            return {"MediaSources": [{**q, "SupportsDirectPlay": True}], "PlaySessionId": sitzung}
+        self._hls[sitzung] = r["sitzung"]
+        return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
+
+    def report_stopped(self, device_id: str, item_id: str, play_session: str) -> None:
+        sid = self._hls.pop(play_session, None)
+        if sid:
+            self._fetch(f"/intern/hls/{sid}", "DELETE")
+
+    def report_ping(self, device_id: str, play_session: str) -> None:
+        """Der Medienlotse räumt Sitzungen selbst auf; ein Lebenszeichen ist dort nicht nötig."""

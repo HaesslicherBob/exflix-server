@@ -41,6 +41,7 @@ KATALOG = {"stand": "s1", "weiter": None, "titel": [
 def lotse():
     aufrufe = []
     nutzer = {"daten": {}, "favoriten": []}
+    wiedergabe = {"weg": "direkt", "adresse": "/p/x.mkv"}
 
     def fetch(pfad, methode="GET", body=None):
         aufrufe.append(pfad if methode == "GET" else (methode, pfad, body))
@@ -50,10 +51,14 @@ def lotse():
             return [{"id": "0f" * 16, "name": "Markus"}]
         if pfad.startswith("/intern/nutzerdaten"):
             return nutzer
+        if pfad.startswith("/intern/wiedergabe"):
+            return wiedergabe
+        if pfad.startswith("/intern/hls"):
+            return {"ok": True}
         return KATALOG
     t = [0.0]
     lo = Lotse("http://x", "t", fetch, now=lambda: t[0])
-    lo.aufrufe, lo.zeit, lo.nutzer = aufrufe, t, nutzer
+    lo.aufrufe, lo.zeit, lo.nutzer, lo.wiedergabe = aufrufe, t, nutzer, wiedergabe
     return lo
 
 
@@ -131,12 +136,30 @@ def test_stand_wird_hoechstens_alle_30_sekunden_erfragt(lotse):
     assert lotse.aufrufe.count("/intern/katalog/stand") == 2 and sum(a.startswith("/intern/katalog?") for a in lotse.aufrufe) == 1, "gleicher Stand: nicht neu lesen"
 
 
-def test_wiedergabe_ist_ausdruecklich_nicht_da(lotse):
-    for f in (lambda: lotse.playback_info("u", M, {}, "d"), lambda: lotse.report_ping("d", "x")):
-        with pytest.raises(NichtUmgesetzt):
-            f()
+def test_nicht_umgesetzte_filter(lotse):
     with pytest.raises(NichtUmgesetzt):
         lotse.query(isHd="true")
+
+
+def test_wiedergabe_direkt_und_hls(lotse):
+    profil = {"DirectPlayProfiles": [{"Container": "mp4,mkv"}]}
+    r = lotse.playback_info(U, M, {"DeviceProfile": profil, "MediaSourceId": "c" * 32, "StartTimeTicks": 90 * 10_000_000, "AudioStreamIndex": 2}, "d")
+    q = r["MediaSources"][0]
+    assert q["SupportsDirectPlay"] is True and "TranscodingUrl" not in q and len(r["PlaySessionId"]) == 32
+    frage = [a for a in lotse.aufrufe if isinstance(a, str) and a.startswith("/intern/wiedergabe")][-1]
+    assert "geraet=nokia" in frage and "start=90.0" in frage and "ton=2" in frage and "/intern/wiedergabe/m" + ("c" * 3) in frage
+    lotse.wiedergabe.clear()
+    lotse.wiedergabe.update({"weg": "umpacken", "sitzung": "ab" * 8, "adresse": "/intern/hls/x/index.m3u8"})
+    r = lotse.playback_info(U, M, {"DeviceProfile": {"DirectPlayProfiles": [{"Container": "mp4"}]}}, "d")
+    assert r["MediaSources"][0]["TranscodingUrl"] == "/hls?sid=" + "ab" * 8 and r["MediaSources"][0]["SupportsDirectPlay"] is False
+    assert "geraet=browser" in [a for a in lotse.aufrufe if isinstance(a, str) and a.startswith("/intern/wiedergabe")][-1]
+    lotse.report_stopped("d", M, r["PlaySessionId"])
+    assert ("DELETE", "/intern/hls/" + "ab" * 8, None) in lotse.aufrufe
+    lotse.report_stopped("d", M, r["PlaySessionId"])   # zweites Mal: nichts mehr zu beenden
+    assert lotse.aufrufe.count(("DELETE", "/intern/hls/" + "ab" * 8, None)) == 1
+    with pytest.raises(JellyfinError):
+        lotse.playback_info(U, M, {"MediaSourceId": "d" * 32}, "d")   # NAS-Fassung ist offline
+    assert lotse.quelle(M)["Id"] == "c" * 32 and lotse.quelle(F1)["Id"] == "9" * 32 and lotse.quelle("0" * 32) is None
 
 
 U = "0f" * 16

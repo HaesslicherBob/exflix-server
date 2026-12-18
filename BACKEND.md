@@ -45,10 +45,10 @@ Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
 `Lotse` erfüllt dieselben Methoden aus dem Medienlotsen (`/intern/katalog`, `/intern/nutzerdaten`, `/intern/status`, `/intern/fortschritt`)
 und liefert Jellyfins Datenform, damit `present.py` und `library.py` unverändert bleiben. Umgesetzt: Titel, Staffeln, Folgen, Fassungen mit Spuren,
 Suche, Filter (auch Gesehen/Ungesehen/Favoriten/Angefangen), Sortierung (auch nach zuletzt gesehen und Anzahl), Neueste, Ähnliche, Weiterschauen,
-nächste Folge, Gesehen und Favoriten markieren, Fortschritt, NAS-Offline-Erkennung. Nicht umgesetzt (löst `NichtUmgesetzt` aus, in der API 501): `playback_info`,
-`report_*` (A07), Filter nach Untertiteln und Bildklasse (A06), Tags.
+nächste Folge, Gesehen und Favoriten markieren, Fortschritt, NAS-Offline-Erkennung und Wiedergabe (`playback_info` fragt `/intern/wiedergabe/<marke>`; Datei,
+HLS und Untertitel gehen über `media_lotse.py` durch). Nicht umgesetzt (löst `NichtUmgesetzt` aus, in der API 501): Filter nach Untertiteln und Bildklasse (A06), Tags.
 
 Einschalten: `EXFLIX_BACKEND=lotse`, `LOTSE_URL`, `LOTSE_TOKEN` (der Schlüssel aus dem Medienlotsen unter `/api/katalog/zugang`). Standard bleibt Jellyfin.
-Bilder gehen über `media_lotse.py` an `/img/` des Medienlotsen; Datei, HLS und Untertitel antworten bis A07 mit 501. Die Titelliste für Empfehlungen
+Bilder gehen über `media_lotse.py` an `/img/` des Medienlotsen. Die Titelliste für Empfehlungen
 (`Index`) baut `Lotse.index_daten()` aus dem Katalog statt aus `jellyfin.db`.
 `python -m recommender.vergleich` vergleicht beide Seiten lesend (Titelmengen, Genres, Folgen, Neueste).

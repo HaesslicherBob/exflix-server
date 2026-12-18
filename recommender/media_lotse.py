@@ -1,22 +1,30 @@
 """Bilder (und später Videos) des Medienlotsen für die Oberfläche; Gegenstück zu media.py bei Jellyfin.
 
-Der Schlüssel zum Medienlotsen bleibt im Backend und geht nur als Kopf dorthin. Wiedergabe-Pfade (Datei, HLS, Untertitel)
-folgen mit A07 und antworten bis dahin mit 501.
+Der Schlüssel zum Medienlotsen bleibt im Backend und geht nur als Kopf dorthin. Datei (`/p/<marke>`), HLS und Untertitel gehen durch;
+bei HLS stehen die Segmente unter `/hls/<id>/<sitzung>/<name>`, weil Player die Abfrage der Playlist nicht weitergeben.
 """
 from __future__ import annotations
 
+import re
+from typing import Literal
+
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
-from typing import Literal
+from fastapi.responses import Response, StreamingResponse
+from starlette.background import BackgroundTask
 
 from .lotse import Lotse
 from .media import item_id
 
+PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag")
+_SID = re.compile(r"[0-9a-f]{16}")
+_SEG = re.compile(r"[\w.-]{1,80}")
+
 
 def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
     router = APIRouter(prefix="/api/v1", tags=["Medien"])
-    client = httpx.AsyncClient(base_url=lotse.base, timeout=httpx.Timeout(60, connect=10), headers={"Authorization": f"Bearer {lotse.token}"})
+    client = httpx.AsyncClient(base_url=lotse.base, timeout=httpx.Timeout(60, connect=10))
+    schluessel = {"Authorization": f"Bearer {lotse.token}"}
 
     @router.get("/img/{id}", summary="Bild eines Titels")
     async def image(id: str, type: Literal["Primary", "Backdrop", "Logo", "Thumb"] = "Primary", w: int = 400, tag: str | None = None) -> Response:
@@ -26,7 +34,7 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         kennung, art, staffel = ziel
         query = {"type": art, "w": min(1920, max(40, w)), **({"season": staffel} if staffel is not None else {})}
         try:
-            up = await client.get(f"/img/{kennung}", params=query)
+            up = await client.get(f"/img/{kennung}", params=query, headers=schluessel)
         except httpx.HTTPError:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
         if up.status_code != 200:
@@ -38,9 +46,53 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
     async def avatar(id: str) -> Response:
         raise HTTPException(404, "Kein Profilbild")
 
-    for pfad in ("/stream/{id}", "/hls/{id}/{path:path}", "/subtitles/{id}/{version}/{index}.vtt"):
-        @router.api_route(pfad, methods=["GET", "HEAD"], include_in_schema=False)
-        async def spaeter(request: Request) -> Response:
-            raise HTTPException(501, "Wiedergabe über den Medienlotsen folgt (A07)")
+    async def durchreichen(request: Request, pfad: str, mit_schluessel: bool, **kopf: str) -> Response:
+        send = {k: v for k, v in kopf.items() if v}
+        if mit_schluessel:       # /p/<marke> ist die öffentliche Adresse und braucht den Schlüssel nicht
+            send |= schluessel
+        try:
+            up = await client.send(client.build_request(request.method, pfad, headers={**send, "Accept-Encoding": "identity"}), stream=True)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        if up.status_code >= 400:
+            await up.aclose()
+            raise HTTPException(up.status_code if up.status_code in (404, 416) else 502, "Medium nicht verfügbar")
+        out = {k: up.headers[k] for k in PASS if k in up.headers} | {"cache-control": "no-store"}
+        return StreamingResponse(up.aiter_raw(), up.status_code, out, background=BackgroundTask(up.aclose))
+
+    @router.api_route("/stream/{id}", methods=["GET", "HEAD"], summary="Originaldatei (mit Range)")
+    async def stream(request: Request, id: str, version: str | None = None) -> Response:
+        q = lotse.quelle(item_id(id), item_id(version) if version else None)
+        if not q:
+            raise HTTPException(404, "Fassung nicht gefunden")
+        return await durchreichen(request, f"/p/{q['Lotse']['marke']}.mkv", False, Range=request.headers.get("range", ""))
+
+    @router.get("/hls/{id}/{path:path}", summary="HLS-Playlist und Segmente")
+    async def hls(request: Request, id: str, path: str) -> Response:
+        iid = item_id(id)
+        if path == "master.m3u8":
+            sid = request.query_params.get("sid", "")
+            if not _SID.fullmatch(sid):
+                raise HTTPException(404, "Unbekannte Sitzung")
+            try:
+                up = await client.get(f"/intern/hls/{sid}/index.m3u8", headers=schluessel)
+            except httpx.HTTPError:
+                raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+            if up.status_code != 200:
+                raise HTTPException(502, "Playlist nicht verfügbar")
+            # Segmente relativ zur Playlist-Adresse; die Sitzung gehört in den Pfad, weil die Abfrage dabei verloren geht.
+            text = "\n".join(l if not l or l.startswith("#") else f"{sid}/{l}" for l in up.text.splitlines())
+            return Response(text + "\n", media_type="application/vnd.apple.mpegurl", headers={"cache-control": "no-store"})
+        sid, _, name = path.partition("/")
+        if not (_SID.fullmatch(sid) and _SEG.fullmatch(name)):
+            raise HTTPException(404, "Unbekannter Pfad")
+        return await durchreichen(request, f"/intern/hls/{sid}/{name}", True)
+
+    @router.get("/subtitles/{id}/{version}/{index}.vtt", summary="Untertitel als WebVTT")
+    async def subtitles(request: Request, id: str, version: str, index: int) -> Response:
+        q = lotse.quelle(item_id(id), item_id(version))
+        if not q:
+            raise HTTPException(404, "Fassung nicht gefunden")
+        return await durchreichen(request, f"/intern/untertitel/{q['Lotse']['marke']}/{index}.vtt", True)
 
     return router, client

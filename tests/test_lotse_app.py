@@ -31,6 +31,14 @@ class Medienlotse(BaseHTTPRequestHandler):
         self.wfile.write(roh)
 
     def do_GET(self):
+        if self.path.startswith("/p/"):
+            BILDER.append(("p", self.headers.get("Authorization"), self.headers.get("Range")))
+            self.send_response(206)
+            self.send_header("Content-Type", "video/x-matroska")
+            self.send_header("Content-Range", "bytes 0-3/100")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
         if self.path.startswith("/img/"):
@@ -46,6 +54,23 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json([{"id": U, "name": "Markus"}])
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
+        if self.path.startswith("/intern/wiedergabe"):
+            return self._json({"weg": "umpacken", "sitzung": "ab" * 8} if "geraet=browser" in self.path else {"weg": "direkt"})
+        if self.path.startswith("/intern/hls/"):
+            if self.path.endswith("index.m3u8"):
+                text = b"#EXTM3U\n#EXTINF:6,\nseg0.ts\n#EXT-X-ENDLIST\n"
+            else:
+                text = b"TSDATA"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(text)))
+            self.end_headers()
+            return self.wfile.write(text)
+        if self.path.startswith("/intern/untertitel/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/vtt")
+            self.send_header("Content-Length", "6")
+            self.end_headers()
+            return self.wfile.write(b"WEBVTT")
         self._json(KATALOG)
 
     def do_PUT(self):
@@ -55,6 +80,10 @@ class Medienlotse(BaseHTTPRequestHandler):
         self._json({})
 
     do_POST = do_PUT
+
+    def do_DELETE(self):
+        Medienlotse.schreib.append((self.path, None))
+        self._json({"ok": True})
 
     def log_message(self, *a):
         pass
@@ -91,17 +120,43 @@ def test_profile_detail_suche_und_liste(client):
     assert [c["title"] for c in seite["items"]] == ["Alter Film", "Matrix"] and seite["total"] == 2
 
 
-def test_bild_geht_durch_und_wiedergabe_ist_noch_nicht_da(client):
+def test_bild_geht_durch(client):
     r = client.get(f"/api/v1/img/{M}", params={"type": "Primary", "w": 300})
     assert r.status_code == 200 and r.content == b"BILD!" and r.headers["content-type"] == "image/jpeg"
     assert BILDER[-1] == f"/img/{M}?type=poster&w=300"
     client.get(f"/api/v1/img/{F1}", params={"type": "Primary"})
     assert BILDER[-1].startswith(f"/img/{F1}?type=thumb")
     assert client.get(f"/api/v1/img/{M}", params={"type": "Logo"}).status_code == 404
-    assert client.get(f"/api/v1/stream/{M}").status_code == 501
-    r = client.post("/api/v1/playback", json={"item_id": M, "profile_id": U, "client": {"containers": ["mp4"], "video_codecs": ["h264"],
-                                                                                      "audio_codecs": ["aac"], "max_bitrate": 20_000_000}})
-    assert r.status_code == 501 and "A07" in r.json()["detail"]
+
+
+def caps(*containers):
+    return {"containers": list(containers), "video_codecs": ["h264"], "audio_codecs": ["aac"], "max_bitrate": 20_000_000, "reads_tracks": True}
+
+
+def test_direkte_wiedergabe_und_range(client):
+    r = client.post("/api/v1/playback", json={"item_id": F1, "profile_id": U, "client": {**caps("mkv", "mp4", "ts"), "video_codecs": ["h264", "hevc"], "audio_codecs": ["aac", "eac3"]}})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert (p["mode"], p["url"].split("?")[0]) == ("direct", f"/api/v1/stream/{F1}")
+    v = client.get(p["url"], headers={"Range": "bytes=0-3"})
+    assert v.status_code == 206 and v.content == b"MKV!" and v.headers["content-range"] == "bytes 0-3/100"
+    assert BILDER[-1] == ("p", None, "bytes=0-3"), "Range geht durch, der Schlüssel nicht"
+
+
+def test_hls_playlist_und_segmente(client):
+    r = client.post("/api/v1/playback", json={"item_id": M, "profile_id": U, "version_id": "c" * 32, "audio_index": 2, "client": caps("mp4")})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["mode"] == "hls" and p["url"].startswith(f"/api/v1/hls/{M}/master.m3u8?")
+    sid = "ab" * 8
+    pl = client.get(p["url"])
+    assert pl.status_code == 200 and f"{sid}/seg0.ts" in pl.text
+    seg = client.get(f"/api/v1/hls/{M}/{sid}/seg0.ts")
+    assert seg.status_code == 200 and seg.content == b"TSDATA"
+    assert client.get(f"/api/v1/hls/{M}/../../etc/passwd").status_code in (404, 400) and client.get(f"/api/v1/hls/{M}/{sid}/a%2Fb").status_code == 404
+    assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid=zz").status_code == 404
+    assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt").content == b"WEBVTT"
+    client.post("/api/v1/progress", json={"item_id": M, "profile_id": U, "session_id": p["session_id"], "event": "stop", "position_ms": None, "duration_ms": None})
 
 
 def test_gesehen_markieren_geht_zum_medienlotsen(client):
