@@ -17,7 +17,9 @@ from .index import Index, split_genres
 from .jellyfin import Jellyfin, JellyfinError, norm_id
 from .catalog import Catalog
 from .library import BadFilter, Library, distinct
+from .lotse import NichtUmgesetzt
 from .media import build_router, item_id
+from .media_lotse import build_router as build_lotse_router
 from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
 from .present import card, clean_name, detail, distinct_sources, episode_label, flags, profile
 from .recommender import Recommender
@@ -40,11 +42,11 @@ class WebFiles(StaticFiles):
 
 
 def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
-               catalog_path: Path | None = None) -> FastAPI:
+               catalog_path: Path | None = None, media_router=None) -> FastAPI:
     catalog = Catalog(jf, catalog_path)
     library = Library(jf, catalog)
     svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
-    media, client = build_router(jf)
+    media, client = media_router or build_router(jf)
     availability = Availability(jf)
 
     @asynccontextmanager
@@ -66,6 +68,10 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         if e.status == 415:
             return JSONResponse({"detail": "Dieser Titel kann nicht abgespielt werden"}, 415)
         return JSONResponse({"detail": str(e)}, 502)
+
+    @app.exception_handler(NichtUmgesetzt)
+    async def not_implemented(_: Request, e: NichtUmgesetzt) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, 501)
 
     @app.exception_handler(Unavailable)
     async def unavailable(_: Request, e: Unavailable) -> JSONResponse:
@@ -296,6 +302,14 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
 def app() -> FastAPI:
     """Startpunkt für `uvicorn --factory recommender.main:app`."""
+    if config.BACKEND == "lotse":
+        from .lotse import Lotse
+        if not (config.LOTSE_URL and config.LOTSE_TOKEN):
+            raise RuntimeError("LOTSE_URL und LOTSE_TOKEN fehlen")
+        lotse = Lotse(config.LOTSE_URL, config.LOTSE_TOKEN)
+        lotse.auffrischen()
+        return create_app(lotse, Index(config.INDEX_PATH).load_data(lotse.index_daten()), Tmdb(config.TMDB_API_KEY, config.TMDB_LANGUAGE),
+                          config.REFRESH_INTERVAL, config.DATA_DIR / "catalog.json", media_router=build_lotse_router(lotse))
     if not config.JELLYFIN_API_KEY:
         raise RuntimeError("JELLYFIN_API_KEY fehlt")
     return create_app(Jellyfin(config.JELLYFIN_URL, config.JELLYFIN_API_KEY), Index(config.INDEX_PATH).load(),
