@@ -21,6 +21,7 @@ from typing import Any, Callable
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
 PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erfragt
+ERLAUBT_MERKEN = 300  # Sekunden, so lange gilt die Liste der erlaubten Titel eines Profils mit Altersgrenze
 SERIEN_MERKEN = 400   # so viele Serien mit allen Folgen bleiben im Speicher (je Serie rund 100 KB), der Rest wird bei Bedarf geholt
 FOLGEN_MERKEN = 5000  # einzeln geholte Folgen (Weiterschauen, Verlauf)
 
@@ -79,6 +80,7 @@ class Lotse:
         self._n_serie: dict[str, int] = {}             # Folgen je Serie / je Staffel, damit „gesehen“ ohne Folgenlisten geht
         self._n_staffel: dict[tuple[str, int], int] = {}
         self._profile: list[dict] = []
+        self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
 
@@ -243,6 +245,22 @@ class Lotse:
         return [{"ItemId": kennung("bibliothek", k), "Name": n, "CollectionType": c, "LibraryOptions": {"Enabled": True}}
                 for k, n, c in (("Movie", "Filme", "movies"), ("Series", "Serien", "tvshows")) if self._folder[k]]
 
+    def _erlaubt(self, uid: str | None) -> frozenset | None:
+        """Kennungen, die das Profil sehen darf; None = keine Grenze (oder kein Profil). Sonst beim Medienlotsen
+        nachgefragt (`/intern/katalog/erlaubt`), 5 Minuten gemerkt, weil die Metadaten noch nachgeliefert werden.
+        Scheitert die Abfrage, gibt es keinen Ersatz: lieber ein Fehler als ungefilterte Titel für ein Kind."""
+        if not uid:
+            return None
+        prof = next((p for p in self._profile if p["id"] == uid), None)
+        if prof is None or prof.get("max_alter") is None:
+            return None
+        z = self._erl.get(uid)
+        if z and z[1] == self._stand and self._now() - z[0] < ERLAUBT_MERKEN:
+            return z[2]
+        menge = frozenset(self._fetch(f"/intern/katalog/erlaubt?profil={uid}")["ids"])
+        self._erl[uid] = (self._now(), self._stand, menge)
+        return menge
+
     def _arten(self, folder: str | None, typen: str | None) -> list[str]:
         gewuenscht = [t for t in (typen or "").split(",") if t]
         ids: list[str] = []
@@ -294,6 +312,9 @@ class Lotse:
             liste = [x for x in liste if all(any(t.startswith(w) for t in re.split(r"\W+", x["SortName"])) for w in worte)]
         if p.get("hassubtitles") or p.get("ishd") is not None:
             raise NichtUmgesetzt("Filter nach Untertiteln und Bildklasse folgen mit A06")
+        erlaubt = self._erlaubt(p.get("userid") or p.get("_alter"))
+        if erlaubt is not None:
+            liste = [x for x in liste if x["Id"] in erlaubt]
         nd = self._daten(p.get("userid")) if p.get("userid") else None
         for f in [f for f in str(p.get("filters") or "").split(",") if f]:
             if nd is None:
@@ -338,11 +359,11 @@ class Lotse:
         return self._mit(p.get("userid"), teil), len(liste)
 
     def newest_ids(self, user_id: str | None, limit: int, tags: list[str] | None = None) -> list[str]:
-        p = {"includeitemtypes": "Movie,Series", "sortby": "DateCreated", "sortorder": "Descending", "tags": tags}
+        p = {"_alter": user_id, "includeitemtypes": "Movie,Series", "sortby": "DateCreated", "sortorder": "Descending", "tags": tags}
         return [x["Id"] for x in self._treffer({k: v for k, v in p.items() if v})[:limit]]
 
     def ordered_ids(self, user_id: str, folder: str, item_type: str, **params: Any) -> tuple[str, ...]:
-        p = {**self._p(params), "parentid": folder, "includeitemtypes": item_type}
+        p = {**self._p(params), "parentid": folder, "includeitemtypes": item_type, "_alter": user_id}
         return tuple(x["Id"] for x in self._treffer(p))
 
     def movie_page(self, folder: str, start: int, limit: int) -> list[dict]:
@@ -351,10 +372,10 @@ class Lotse:
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
     def genre_names(self, user_id: str, folder: str, item_type: str) -> list[str]:
-        return sorted({g for x in self._treffer({"parentid": folder, "includeitemtypes": item_type}) for g in x["Genres"]})
+        return sorted({g for x in self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id}) for g in x["Genres"]})
 
     def filter_values(self, user_id: str, folder: str, item_type: str) -> dict:
-        liste = self._treffer({"parentid": folder, "includeitemtypes": item_type})
+        liste = self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id})
         return {"Genres": sorted({g for x in liste for g in x["Genres"]}),
                 "Years": sorted({x["ProductionYear"] for x in liste if x.get("ProductionYear")}),
                 "OfficialRatings": sorted({x["OfficialRating"] for x in liste if x.get("OfficialRating")}),
@@ -362,9 +383,13 @@ class Lotse:
                     {s["Language"] for x in liste for q in x.get("MediaSources", []) for s in q["MediaStreams"] if s["Type"] == "Audio" and s.get("Language")})}
 
     def studio_names(self, user_id: str, folder: str, item_type: str, text: str | None, limit: int = 40) -> list[str]:
-        namen = {s["Name"] for x in self._treffer({"parentid": folder, "includeitemtypes": item_type}) for s in x["Studios"]}
+        namen = {s["Name"] for x in self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id}) for s in x["Studios"]}
         low = (text or "").casefold()
         return sorted(n for n in namen if low in n.casefold())[:limit]
+
+    def _darf(self, uid: str | None, it: dict) -> bool:
+        erlaubt = self._erlaubt(uid)
+        return erlaubt is None or (it.get("SeriesId") or it["Id"]) in erlaubt
 
     # ---- Einzelne Titel, Serien -----------------------------------------------
 
@@ -374,22 +399,28 @@ class Lotse:
         it = self._items.get(item_id) or self._episode(item_id)
         if it is None:
             raise JellyfinError(404)
+        if not self._darf(user_id, it):
+            raise JellyfinError(404)
         return self._mit(user_id, [it])[0]
 
     def items_by_ids(self, user_id: str, ids: list[str]) -> dict[str, dict]:
         self.auffrischen()
         folgen = self._episoden([i for i in ids if i not in self._items])
         gefunden = [self._items.get(i) or folgen.get(i) for i in ids]
-        gefunden = [x for x in gefunden if x]
+        gefunden = [x for x in gefunden if x and self._darf(user_id, x)]
         return dict(zip((x["Id"] for x in gefunden), self._mit(user_id, gefunden)))
 
     def seasons(self, user_id: str, series_id: str) -> list[dict]:
         self.auffrischen()
+        if (erl := self._erlaubt(user_id)) is not None and series_id not in erl:
+            return []
         return self._mit(user_id, list(self._staffeln.get(series_id, [])))
 
     def episodes(self, user_id: str, series_id: str, **params: Any) -> list[dict]:
         self.auffrischen()
         p = self._p(params)
+        if (erl := self._erlaubt(user_id)) is not None and series_id not in erl:
+            return []
         liste = self._serie_folgen(series_id)
         if p.get("seasonid"):
             liste = [e for e in liste if e["SeasonId"] == p["seasonid"]]
@@ -429,7 +460,8 @@ class Lotse:
             return []
         eigene = set(it["Genres"])
         kand = [(len(eigene & set(x["Genres"])), x) for i in self._folder[it["Type"]] if i != item_id for x in [self._items[i]]]
-        return self._mit(user_id, [x for n, x in sorted(kand, key=lambda k: -k[0])[:limit] if n])
+        erl = self._erlaubt(user_id)
+        return self._mit(user_id, [x for n, x in sorted(((n, x) for n, x in kand if erl is None or x["Id"] in erl), key=lambda k: -k[0])[:limit] if n])
 
     def first_bytes(self, item_id: str, source_id: str, count: int = 4096) -> bytes:
         """Platzhalter-Erkennung: Der Medienlotse weiß selbst, ob eine Fassung online ist."""
