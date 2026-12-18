@@ -80,6 +80,14 @@ def test_filme_serien_und_form(lotse):
         assert lotse.item("u", M)["BackdropImageTags"] == ["b"], "Film mit Hintergrundpfad meldet einen Hintergrund"
     finally:
         del KATALOG["titel"][0]["meta"]["hintergrund"]
+    assert "Thumb" not in lotse.item("u", M)["ImageTags"] and lotse.bild_ziel(M, "Thumb") == (M, "titelbild", None)
+    KATALOG["titel"][0]["meta"]["titelbild"] = "/tb.jpg"
+    lotse.auffrischen(erzwingen=True)
+    try:
+        assert lotse.item("u", M)["ImageTags"]["Thumb"] == "t"
+        assert "/Thumb" in card(lotse.item("u", M)).images.card or "type=Thumb" in card(lotse.item("u", M)).images.card, "Karte nimmt die Miniaturansicht"
+    finally:
+        del KATALOG["titel"][0]["meta"]["titelbild"]
     with pytest.raises(JellyfinError):
         lotse.item("u", "0" * 32)
 

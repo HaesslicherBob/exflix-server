@@ -218,7 +218,7 @@ class Lotse:
                "ProviderIds": {k: str(v) for k, v in (("Tmdb", t.get("tmdb")), ("Imdb", t.get("imdb"))) if v},
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),
                "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")) if film else None,
-               "ImageTags": {"Primary": "p"} if t.get("poster") else {},
+               "ImageTags": ({"Primary": "p"} if t.get("poster") else {}) | ({"Thumb": "t"} if t.get("poster") and m.get("titelbild") else {}),   # Thumb = Querformat mit Titelschriftzug (TMDB)
                "BackdropImageTags": ["b"] if t.get("poster") and (not film or m.get("hintergrund")) else [], "UserData": {}, "Tags": [], "StreamingProviders": t.get("verfuegbar_bei") or [], "NurAnbieter": bool(t.get("nur_anbieter"))}
         if film:
             dto["MediaSources"] = self._quellen(t, t.get("fassungen") or [])
@@ -489,6 +489,8 @@ class Lotse:
             return None
         if art == "Backdrop":
             return it.get("SeriesId") or it["Id"], "backdrop", None
+        if art == "Thumb" and it["Type"] != "Episode":
+            return it["Id"], "titelbild", None
         if art != "Primary":
             return None
         if it["Type"] == "Season":
