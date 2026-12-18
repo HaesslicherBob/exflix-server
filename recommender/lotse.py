@@ -12,6 +12,7 @@ import random
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from collections import OrderedDict
@@ -158,7 +159,12 @@ class Lotse:
         serie = self._items.get(serie_id)
         if not serie or serie["Type"] != "Series":
             return []
-        roh = self._fetch(f"/intern/serie/{serie_id}/folgen")["folgen"]
+        try:
+            roh = self._fetch(f"/intern/serie/{serie_id}/folgen")["folgen"]
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            return []       # beim Medienlotsen (noch) nicht bekannt: keine Folgen, kein Absturz der Seite
         liste = [self._folge_dto(serie, f) for f in sorted(roh, key=lambda x: (x["staffel"], x["folge"]))]
         self._folgen[serie_id] = liste
         while len(self._folgen) > SERIEN_MERKEN:

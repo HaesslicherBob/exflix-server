@@ -272,3 +272,15 @@ def test_speicher_begrenzt(lotse, monkeypatch):
     monkeypatch.setattr(modul, "SERIEN_MERKEN", 1)
     lotse.episodes(U, S)
     assert len(lotse._folgen) == 1
+
+
+def test_unbekannte_serie_beim_medienlotsen_ist_keine_fehlerseite(lotse):
+    import urllib.error
+    echt = lotse._fetch
+
+    def kaputt(pfad, *a, **k):
+        if pfad.startswith("/intern/serie/"):
+            raise urllib.error.HTTPError(pfad, 404, "nicht gefunden", {}, None)
+        return echt(pfad, *a, **k)
+    lotse._fetch = kaputt
+    assert lotse.episodes(U, S) == [] and lotse.next_up(U, S) is None
