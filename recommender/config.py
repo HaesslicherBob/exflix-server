@@ -20,3 +20,8 @@ TMDB_LANGUAGE = os.environ.get("TMDB_LANGUAGE", "de-DE")
 
 # Intervall (Sekunden), in dem alle Zeilen neu berechnet werden
 REFRESH_INTERVAL = int(os.environ.get("REC_REFRESH_INTERVAL", "600"))
+
+# Unterbau: "jellyfin" (Standard) oder "lotse" (Katalog und Nutzerdaten aus dem Medienlotsen; Wiedergabe folgt mit A07)
+BACKEND = os.environ.get("EXFLIX_BACKEND", "jellyfin").strip().lower()
+LOTSE_URL = os.environ.get("LOTSE_URL", "").rstrip("/")
+LOTSE_TOKEN = os.environ.get("LOTSE_TOKEN", "").strip()
