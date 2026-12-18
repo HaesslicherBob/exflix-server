@@ -284,3 +284,12 @@ def test_unbekannte_serie_beim_medienlotsen_ist_keine_fehlerseite(lotse):
         return echt(pfad, *a, **k)
     lotse._fetch = kaputt
     assert lotse.episodes(U, S) == [] and lotse.next_up(U, S) is None
+
+
+def test_profile_mit_rolle_und_alter(lotse, monkeypatch):
+    orig = lotse._fetch
+    monkeypatch.setattr(lotse, "_fetch", lambda p, *a, **k: [{"id": "1" * 32, "name": "Luke", "admin": False, "max_alter": 8},
+                                                           {"id": "2" * 32, "name": "markus", "admin": True, "max_alter": None}] if p.startswith("/intern/profile") else orig(p, *a, **k))
+    lotse.auffrischen(erzwingen=True)
+    u = {x["Name"]: x["Policy"] for x in lotse.users()}
+    assert u["Luke"] == {"IsAdministrator": False, "MaxParentalAge": 8} and u["markus"]["IsAdministrator"] is True
