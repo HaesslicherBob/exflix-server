@@ -117,6 +117,9 @@ def test_suche_filter_sortierung(lotse):
     assert lotse.newest_ids(None, 2) == [S, M]
     assert lotse.genre_names("u", kennung("bibliothek", "Movie"), "Movie") == ["Action", "SciFi"]
     assert lotse.filter_values("u", kennung("bibliothek", "Movie"), "Movie")["Years"] == [1970, 1999]
+    sprachen = lotse.filter_values("u", kennung("bibliothek", "Movie"), "Movie")["AudioLanguages"]
+    assert sprachen and all(set(s) == {"Value", "Name"} for s in sprachen), "Jellyfins Form {Value, Name}, nicht nackte Texte"
+    assert {"deu", "eng"} <= {s["Value"] for s in sprachen}
     assert lotse.studio_names("u", kennung("bibliothek", "Movie"), "Movie", "stu") == ["Studio X"]
     assert lotse.similar("u", S) == [] and lotse.similar("u", M) == [], "nur gleiche Art; die übrigen Filme teilen kein Genre"
 

@@ -379,8 +379,9 @@ class Lotse:
         return {"Genres": sorted({g for x in liste for g in x["Genres"]}),
                 "Years": sorted({x["ProductionYear"] for x in liste if x.get("ProductionYear")}),
                 "OfficialRatings": sorted({x["OfficialRating"] for x in liste if x.get("OfficialRating")}),
-                "Tags": sorted({t for x in liste for t in x["Tags"]}), "AudioLanguages": sorted(
-                    {s["Language"] for x in liste for q in x.get("MediaSources", []) for s in q["MediaStreams"] if s["Type"] == "Audio" and s.get("Language")})}
+                "Tags": sorted({t for x in liste for t in x["Tags"]}), "AudioLanguages": [
+                    {"Value": c, "Name": c} for c in sorted(  # Jellyfins Form; `Library.options` liest `Value` und `Name`
+                        {s["Language"] for x in liste for q in x.get("MediaSources", []) for s in q["MediaStreams"] if s["Type"] == "Audio" and s.get("Language")})]}
 
     def studio_names(self, user_id: str, folder: str, item_type: str, text: str | None, limit: int = 40) -> list[str]:
         namen = {s["Name"] for x in self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id}) for s in x["Studios"]}
