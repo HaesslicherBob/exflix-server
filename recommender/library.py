@@ -139,7 +139,7 @@ class Library:
 
         def load() -> list[dict]:
             out = []
-            for f in self.jf.get("/Library/VirtualFolders") or []:
+            for f in self.jf.folders():
                 if f.get("ItemId") and f.get("CollectionType") in (collection, None, "mixed"):
                     fid = norm_id(f["ItemId"])
                     count = self.jf.query(userId=uid, parentId=fid, IncludeItemTypes=item_type, Limit=0)[1]
@@ -216,8 +216,7 @@ class Library:
         folder = self._folder(uid, kind)
         if not folder:
             return []
-        return self.cache.get((uid, "genres", kind), 600, lambda: [g["Name"] for g in self.jf.get(
-            "/Genres", userId=uid, parentId=folder, includeItemTypes=KINDS[kind][0]).get("Items") or []])
+        return self.cache.get((uid, "genres", kind), 600, lambda: self.jf.genre_names(uid, folder, KINDS[kind][0]))
 
     def browse(self, uid: str, kind: str, genre: str | None) -> Browse:
         title, genres = KINDS[kind][2], self.genres(uid, kind)
@@ -267,9 +266,7 @@ class Library:
 
     def _values(self, uid: str, kind: str, folder: str) -> dict:
         def load() -> dict:
-            base = {"userId": uid, "parentId": folder, "includeItemTypes": KINDS[kind][0]}
-            return {**(self.jf.get("/Items/Filters", **base) or {}),
-                    "AudioLanguages": (self.jf.get("/Items/Filters2", recursive="true", **base) or {}).get("AudioLanguages") or []}
+            return self.jf.filter_values(uid, folder, KINDS[kind][0])
         return self.cache.get((uid, "values", kind, folder), 1800, load)
 
     def options(self, uid: str, kind: str, library: str | None) -> LibraryOptions:
@@ -316,8 +313,7 @@ class Library:
         if not folder:
             return []
         if filter_id == "studio":
-            names = [s["Name"] for s in self.jf.get("/Studios", userId=uid, parentId=folder, searchTerm=text or None,
-                                                    includeItemTypes=KINDS[kind][0], limit=40).get("Items") or []]
+            names = self.jf.studio_names(uid, folder, KINDS[kind][0], text)
         elif filter_id == "tag":
             low = text.lower()
             names = [t for t in self._values(uid, kind, folder).get("Tags") or [] if low in t.lower()]
@@ -381,9 +377,7 @@ class Library:
             fields = {"sortBy": "SortName", "sortOrder": direction} if spec[0] == "name" else {
                 "sortBy": f"{spec[2]},SortName", "sortOrder": f"{direction},Ascending"}
         key = (uid, folder, repr(sorted({**params, **fields}.items())))
-        load = lambda: tuple(norm_id(i["Id"]) for i in (self.jf.get(
-            "/Items", userId=uid, parentId=folder, IncludeItemTypes=KINDS[kind][0], Recursive="true", collapseBoxSetItems="false",
-            EnableUserData="false", EnableImages="false", EnableTotalRecordCount="false", **fields, **params) or {}).get("Items") or [])
+        load = lambda: self.jf.ordered_ids(uid, folder, KINDS[kind][0], **fields, **params)
         # Nach „Gesehen“ oder „Favoriten“ gefiltert zählt der Stand von jetzt, sonst reicht der gemerkte.
         ordered = self.orders.put(key, load()) if "filters" in params and not start else self.orders.get(key, 300, load)
         fitting = set(self.catalog.find(folder, wanted, sources))

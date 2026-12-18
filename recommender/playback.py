@@ -232,9 +232,9 @@ def _release(jf: Jellyfin, req: ProgressRequest, iid: str) -> None:
         return
     try:
         if req.event == "stop":
-            jf.call("POST", "/Sessions/Playing/Stopped", device_id=device, body={"ItemId": iid, "PlaySessionId": play_session})
+            jf.report_stopped(device, iid, play_session)
         else:
-            jf.call("POST", "/Sessions/Playing/Ping", device_id=device, playSessionId=play_session)
+            jf.report_ping(device, play_session)
     except JellyfinError:
         pass  # Jellyfin räumt Transkodierungen auch selbst auf
 
