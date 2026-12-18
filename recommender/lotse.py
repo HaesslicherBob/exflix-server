@@ -219,7 +219,7 @@ class Lotse:
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),
                "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")) if film else None,
                "ImageTags": {"Primary": "p"} if t.get("poster") else {},
-               "BackdropImageTags": ["b"] if t.get("poster") and (not film or m.get("hintergrund")) else [], "UserData": {}, "Tags": []}
+               "BackdropImageTags": ["b"] if t.get("poster") and (not film or m.get("hintergrund")) else [], "UserData": {}, "Tags": [], "StreamingProviders": t.get("verfuegbar_bei") or []}
         if film:
             dto["MediaSources"] = self._quellen(t, t.get("fassungen") or [])
         else:

@@ -153,6 +153,7 @@ class Detail(Card):
     favorite_label: str = ""
     played_label: str = ""
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
+    available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")
 
 

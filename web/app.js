@@ -232,6 +232,7 @@ async function showDetail(id, fresh) {
     h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
       h("p", { class: "clamp", style: { marginTop: ".8rem" } }, d.overview || "Keine Beschreibung vorhanden."),
       d.facts.map((f) => h("p", { class: "muted" }, f)),
+      d.available_at?.length > 0 && h("p", { class: "muted" }, `Auch verfügbar bei ${d.available_at.join(", ")}`),
       d.progress != null && h("div", { class: "wide" }, h("i", { style: { width: `${d.progress * 100}%` } })),
       (d.play_hint || d.progress_text) && h("p", { class: "muted", style: { marginTop: ".6rem" } }, [d.play_hint, d.progress_text].filter(Boolean).join(" · ")),
       actions, versions), eps, below, h("div", { class: "end" }));

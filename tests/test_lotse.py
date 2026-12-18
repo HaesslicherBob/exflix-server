@@ -323,3 +323,13 @@ def test_altersgrenze_im_lotse_modus(lotse):
     n_vorher = sum(1 for a in lotse.aufrufe if "erlaubt" in str(a))
     lotse.query(userId=kind, includeItemTypes=film)
     assert sum(1 for a in lotse.aufrufe if "erlaubt" in str(a)) == n_vorher, "Liste wird gemerkt"
+
+
+def test_streaming_hinweis_in_der_detailansicht(lotse):
+    KATALOG["titel"][0]["verfuegbar_bei"] = ["Netflix"]
+    try:
+        lotse.auffrischen(erzwingen=True)
+        assert detail(lotse.item("u", M), [], None).available_at == ["Netflix"]
+        assert detail(lotse.item("u", "3" * 32), [], None).available_at == []
+    finally:
+        del KATALOG["titel"][0]["verfuegbar_bei"]
