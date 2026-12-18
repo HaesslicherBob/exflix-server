@@ -129,6 +129,9 @@ def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
     labels = flags(base.favorite, base.played)
     out = Detail(**data, favorite_label=labels.favorite_label, played_label=labels.played_label, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast,
                  available_at=list(it.get("StreamingProviders") or []))
+    if it.get("NurAnbieter"):       # keine Datei mehr, nur noch beim Streaminganbieter: nichts zum Abspielen
+        out.play_hint = "Nicht in deinen Quellen"
+        return out
     if base.type != "series":
         out.play_item_id = base.id
         return out
