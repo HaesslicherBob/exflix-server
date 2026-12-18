@@ -22,6 +22,7 @@ export function picture(path, w, fallback, cls = "pic") {
   else {
     const img = h("img", { loading: "lazy", decoding: "async", alt: "" });
     img.onerror = () => img.replaceWith(text());
+    img.onload = () => img.classList.toggle("hoch", img.naturalHeight > img.naturalWidth * 1.1);   // Hochkantbild in Breitbildfläche: nicht zuschneiden
     img.src = sized(path, w);
     box.append(img);
   }

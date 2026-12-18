@@ -74,6 +74,7 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .card .pic { position: relative; display: block; width: 100%; height: calc(var(--card) * .5625); border-radius: .5rem;
   background: var(--surface); overflow: hidden; transition: transform .14s ease-out; }
 .card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card:not(.poster) .pic img.hoch { object-fit: contain; }   /* Poster statt Querformat: ganz zeigen, seitlich Rand */
 .card .fallback { display: flex; align-items: center; justify-content: center; height: 100%; padding: .6rem 1rem;
   text-align: center; font-size: 1.2rem; line-height: 1.3; font-weight: 600; color: var(--muted); }
 .card .name { display: block; margin-top: .6rem; font-size: 1.2rem; line-height: 1.3; color: var(--muted); overflow: hidden;
