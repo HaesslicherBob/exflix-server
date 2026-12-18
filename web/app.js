@@ -212,6 +212,13 @@ async function showFavorites(fresh) {
   refocus();
 }
 
+// Markenfarben als Rahmen (kein Logo: Marken geschützt). TMDB verlangt für die Anbieterdaten die Nennung von JustWatch.
+const BRAND = { "netflix": "#e50914", "amazon prime video": "#00a8e1", "disney plus": "#113ccf", "apple tv plus": "#a2aaad", "max": "#002be7", "paramount plus": "#0064ff", "rtl plus": "#ff3c1e", "wow": "#00b4dc" };
+function availability(names) {
+  return h("div", { class: "avail" }, h("span", { class: "lead" }, "Auch verfügbar bei"),
+    names.map((n) => h("span", { class: "chip", style: { "--brand": BRAND[n.toLowerCase()] || "" } }, n)), h("span", { class: "src" }, "Anbieterdaten: JustWatch"));
+}
+
 // ---- Detail -----------------------------------------------------------------
 async function showDetail(id, fresh) {
   if (current?.name !== "detail") mount("loading", h("section", { class: "screen" }, waiting("")));
@@ -232,7 +239,7 @@ async function showDetail(id, fresh) {
     h("div", { class: "top", "data-block": true }, title(d), meta(d.meta), d.genres.length > 0 && h("p", { class: "muted" }, d.genres.join(" · ")),
       h("p", { class: "clamp", style: { marginTop: ".8rem" } }, d.overview || "Keine Beschreibung vorhanden."),
       d.facts.map((f) => h("p", { class: "muted" }, f)),
-      d.available_at?.length > 0 && h("p", { class: "muted" }, `Auch verfügbar bei ${d.available_at.join(", ")}`),
+      d.available_at?.length > 0 && availability(d.available_at),
       d.progress != null && h("div", { class: "wide" }, h("i", { style: { width: `${d.progress * 100}%` } })),
       (d.play_hint || d.progress_text) && h("p", { class: "muted", style: { marginTop: ".6rem" } }, [d.play_hint, d.progress_text].filter(Boolean).join(" · ")),
       actions, versions), eps, below, h("div", { class: "end" }));
