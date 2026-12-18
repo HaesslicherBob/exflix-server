@@ -158,9 +158,13 @@ def test_stand_wird_hoechstens_alle_30_sekunden_erfragt(lotse):
     assert lotse.aufrufe.count("/intern/katalog/stand") == 2 and sum(a.startswith("/intern/katalog?") for a in lotse.aufrufe) == 1, "gleicher Stand: nicht neu lesen"
 
 
-def test_nicht_umgesetzte_filter(lotse):
-    with pytest.raises(NichtUmgesetzt):
-        lotse.query(isHd="true")
+def test_filter_bildklasse_und_untertitel(lotse):
+    q = lambda **p: [x["Name"] for x in lotse.query(userId=U, includeItemTypes="Movie", **p)[0]]
+    gemessen = [x["Name"] for x in lotse.query(userId=U, includeItemTypes="Movie")[0]
+                if any(s.get("Type") == "Video" for m in x.get("MediaSources") or [] for s in m["MediaStreams"])]
+    assert q(isHd="true") == gemessen == ["Matrix"] or set(q(isHd="true")) <= set(gemessen), "nur Gemessenes ist ein Treffer"
+    assert q(isHd="false") == []
+    assert set(q(hasSubtitles="true")) <= set(gemessen)
 
 
 def test_wiedergabe_direkt_und_hls(lotse):

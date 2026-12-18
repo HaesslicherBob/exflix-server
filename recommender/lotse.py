@@ -279,6 +279,18 @@ class Lotse:
     def _p(params: dict) -> dict:
         return {k.lower(): v for k, v in params.items() if v is not None}
 
+    @staticmethod
+    def _passt_bild_untertitel(x: dict, p: dict) -> bool:
+        """Filter `isHd` (Höhe ab 720) und `hasSubtitles` aus den Messwerten der Fassungen. Ungemessenes zählt nie als Treffer."""
+        videos = [s for q in x.get("MediaSources") or [] for s in q.get("MediaStreams") or [] if s.get("Type") == "Video"]
+        if p.get("ishd") is not None:
+            hd = [(v.get("Height") or 0) >= 720 or (v.get("Width") or 0) >= 1200 for v in videos if v.get("Height") or v.get("Width")]
+            if not hd or any(hd) != (str(p["ishd"]).lower() == "true"):
+                return False
+        if str(p.get("hassubtitles")).lower() == "true":
+            return any(s.get("Type") == "Subtitle" for q in x.get("MediaSources") or [] for s in q.get("MediaStreams") or [])
+        return True
+
     def _treffer(self, p: dict) -> list[dict]:
         self.auffrischen()
         liste = [self._items[i] for i in self._arten(p.get("parentid"), p.get("includeitemtypes"))]
@@ -312,7 +324,7 @@ class Lotse:
             worte = [w for w in re.split(r"\W+", str(p["searchterm"]).casefold()) if w]
             liste = [x for x in liste if all(any(t.startswith(w) for t in re.split(r"\W+", x["SortName"])) for w in worte)]
         if p.get("hassubtitles") or p.get("ishd") is not None:
-            raise NichtUmgesetzt("Filter nach Untertiteln und Bildklasse folgen mit A06")
+            liste = [x for x in liste if self._passt_bild_untertitel(x, p)]
         erlaubt = self._erlaubt(p.get("userid") or p.get("_alter"))
         if erlaubt is not None:
             liste = [x for x in liste if x["Id"] in erlaubt]
