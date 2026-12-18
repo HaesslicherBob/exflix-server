@@ -333,3 +333,16 @@ def test_streaming_hinweis_in_der_detailansicht(lotse):
         assert detail(lotse.item("u", "3" * 32), [], None).available_at == []
     finally:
         del KATALOG["titel"][0]["verfuegbar_bei"]
+
+
+def test_titel_nur_beim_anbieter_ist_nicht_abspielbar(lotse):
+    vorher = KATALOG["titel"][0]["fassungen"]
+    KATALOG["titel"][0].update(nur_anbieter=True, verfuegbar_bei=["Netflix"], fassungen=[])
+    try:
+        lotse.auffrischen(erzwingen=True)
+        d = detail(lotse.item("u", M), [], None)
+        assert d.play_item_id is None and d.play_hint == "Nicht in deinen Quellen" and d.available_at == ["Netflix"]
+        assert detail(lotse.item("u", "3" * 32), [], None).play_item_id == "3" * 32
+    finally:
+        KATALOG["titel"][0].pop("nur_anbieter"), KATALOG["titel"][0].pop("verfuegbar_bei")
+        KATALOG["titel"][0]["fassungen"] = vorher
