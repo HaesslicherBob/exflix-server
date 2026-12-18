@@ -3,6 +3,7 @@ import pytest
 
 from recommender.jellyfin import JellyfinError
 from recommender.lotse import Lotse, NichtUmgesetzt, kennung
+from tests.lotse_fake import katalog_antwort, serien_von
 from recommender.present import card, detail, distinct_sources, is_local_file, source_names, version_details, version_labels
 
 M = "1" * 32
@@ -50,12 +51,12 @@ def lotse():
         if pfad.startswith("/intern/profile"):
             return [{"id": "0f" * 16, "name": "Markus"}]
         if pfad.startswith("/intern/nutzerdaten"):
-            return nutzer
+            return {**nutzer, "serien": serien_von(KATALOG, nutzer["daten"])}
         if pfad.startswith("/intern/wiedergabe"):
             return wiedergabe
         if pfad.startswith("/intern/hls"):
             return {"ok": True}
-        return KATALOG
+        return katalog_antwort(pfad, KATALOG, methode, body)
     t = [0.0]
     lo = Lotse("http://x", "t", fetch, now=lambda: t[0])
     lo.aufrufe, lo.zeit, lo.nutzer, lo.wiedergabe = aufrufe, t, nutzer, wiedergabe
@@ -224,14 +225,50 @@ def test_vergleich_findet_unterschiede(lotse):
     import copy
     from recommender.vergleich import vergleiche
 
-    anderer = Lotse("http://y", "t", lambda p, *a: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else {"daten": {}, "favoriten": []} if "nutzerdaten" in p else copy.deepcopy(KATALOG), now=lambda: 0.0)
+    def fabrik(kat):
+        return Lotse("http://y", "t", lambda p, m="GET", b=None: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile")
+                     else {"daten": {}, "favoriten": [], "serien": {}} if "nutzerdaten" in p else katalog_antwort(p, kat, m, b), now=lambda: 0.0)
+    anderer = fabrik(copy.deepcopy(KATALOG))
     gleich = vergleiche(anderer, lotse, "u", "u")
     assert all(b["ok"] for b in gleich.values()), gleich
     k = copy.deepcopy(KATALOG)
     k["titel"][1]["meta"] = {"genres": ["Krimi"]}                 # anderes Genre
     k["titel"][2]["folgen"].pop()                               # eine Folge fehlt
     k["titel"].append({**k["titel"][0], "id": "7" * 32, "tmdb": 77, "name": "Neu"})   # Titel nur dort
-    schief = Lotse("http://z", "t", lambda p, *a: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile") else {"daten": {}, "favoriten": []} if "nutzerdaten" in p else k, now=lambda: 0.0)
+    schief = fabrik(k)
     b = vergleiche(anderer, schief, "u", "u")
     assert not b["titel_Movie"]["ok"] and b["titel_Movie"]["nur_lotse"] == ["77"]
     assert not b["genres_Movie"]["ok"] and not b["folgen"]["ok"] and b["folgen"]["abweichend_je_tmdb"] == {"9": (2, 1)}
+
+
+def test_folgen_nur_bei_bedarf(lotse):
+    lotse.auffrischen()
+    assert any("folgen=false" in a for a in lotse.aufrufe if isinstance(a, str)), "Katalog wird schlank geholt"
+    assert not any("/folgen" in a for a in lotse.aufrufe if isinstance(a, str)), "beim Start keine Folgen"
+    assert lotse._folgen == {} and lotse.seasons(U, S)[0]["IndexNumber"] == 1, "Staffeln gibt es schon ohne Folgenliste"
+    assert [e["Id"] for e in lotse.episodes(U, S)] == [F1, F2]
+    n = len([a for a in lotse.aufrufe if isinstance(a, str) and "/folgen" in a])
+    lotse.episodes(U, S)
+    assert len([a for a in lotse.aufrufe if isinstance(a, str) and "/folgen" in a]) == n, "zweites Mal aus dem Speicher"
+    lotse._folgen.clear()
+    lotse._ep.clear()
+    assert lotse.item(U, F1)["Type"] == "Episode", "einzelne Folge ohne die ganze Serie"
+    assert any(isinstance(a, tuple) and a[1] == "/intern/folgen" for a in lotse.aufrufe)
+
+
+def test_gesehen_ohne_folgenlisten(lotse):
+    lotse.nutzer.update({"daten": {F1: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-03"}}, "favoriten": []})
+    serie, staffel = lotse.item(U, S), lotse.seasons(U, S)[0]
+    assert serie["UserData"]["Played"] is False and staffel["UserData"]["Played"] is False
+    lotse.nutzer["daten"][F2] = {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-04"}
+    lotse._nd.clear()
+    assert lotse.item(U, S)["UserData"]["Played"] is True and lotse.seasons(U, S)[0]["UserData"]["Played"] is True
+    assert lotse.item(U, S)["UserData"]["LastPlayedDate"] == "2026-12-04"
+    assert lotse._folgen == {}, "„gesehen“ braucht keine Folgenliste"
+
+
+def test_speicher_begrenzt(lotse, monkeypatch):
+    import recommender.lotse as modul
+    monkeypatch.setattr(modul, "SERIEN_MERKEN", 1)
+    lotse.episodes(U, S)
+    assert len(lotse._folgen) == 1

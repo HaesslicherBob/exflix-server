@@ -11,6 +11,7 @@ from recommender.lotse import Lotse
 from recommender.main import create_app
 from recommender.media_lotse import build_router
 from recommender.tmdb import Tmdb
+from tests.lotse_fake import katalog_antwort
 from tests.test_lotse import KATALOG, M, S, F1
 
 U = "0f" * 16
@@ -71,12 +72,15 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "6")
             self.end_headers()
             return self.wfile.write(b"WEBVTT")
-        self._json(KATALOG)
+        self._json(katalog_antwort(self.path, KATALOG))
 
     def do_PUT(self):
         import json
         n = int(self.headers.get("Content-Length") or 0)
-        Medienlotse.schreib.append((self.path, json.loads(self.rfile.read(n))))
+        body = json.loads(self.rfile.read(n))
+        if self.path == "/intern/folgen":
+            return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        Medienlotse.schreib.append((self.path, body))
         self._json({})
 
     do_POST = do_PUT

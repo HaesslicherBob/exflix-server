@@ -14,11 +14,14 @@ import threading
 import time
 import urllib.request
 import uuid
+from collections import OrderedDict
 from typing import Any, Callable
 
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
 PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erfragt
+SERIEN_MERKEN = 400   # so viele Serien mit allen Folgen bleiben im Speicher (je Serie rund 100 KB), der Rest wird bei Bedarf geholt
+FOLGEN_MERKEN = 5000  # einzeln geholte Folgen (Weiterschauen, Verlauf)
 
 
 class NichtUmgesetzt(NotImplementedError):
@@ -70,7 +73,10 @@ class Lotse:
         self._items: dict[str, dict] = {}
         self._folder: dict[str, list[str]] = {"Movie": [], "Series": []}   # Reihenfolge wie geliefert
         self._staffeln: dict[str, list[dict]] = {}
-        self._folgen: dict[str, list[dict]] = {}
+        self._folgen: OrderedDict[str, list[dict]] = OrderedDict()   # Serie -> Folgen, nur die zuletzt gebrauchten (lazy)
+        self._ep: dict[str, dict] = {}                 # einzeln geholte Folgen
+        self._n_serie: dict[str, int] = {}             # Folgen je Serie / je Staffel, damit „gesehen“ ohne Folgenlisten geht
+        self._n_staffel: dict[tuple[str, int], int] = {}
         self._profile: list[dict] = []
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
@@ -98,17 +104,21 @@ class Lotse:
                 return
             titel, nach = [], 0
             while True:
-                seite = self._fetch(f"/intern/katalog?limit=500&nach={nach}")
+                seite = self._fetch(f"/intern/katalog?limit=500&nach={nach}&folgen=false")
                 titel += seite["titel"]
                 if seite["weiter"] is None:
                     break
                 nach = seite["weiter"]
             self._aufbauen(titel)
+            self._folgen.clear()
+            self._ep.clear()
             self._profile = self._fetch("/intern/profile")
             self._stand = stand
 
     def _aufbauen(self, titel: list[dict]) -> None:
-        items, ordner, staffeln, folgen = {}, {"Movie": [], "Series": []}, {}, {}
+        """Titel und Staffeln aus der schlanken Liste; die Folgen kommen erst bei Bedarf (`_serie_folgen`)."""
+        items, ordner, staffeln = {}, {"Movie": [], "Series": []}, {}
+        n_serie, n_staffel = {}, {}
         for t in titel:
             dto = self._titel(t)
             items[dto["Id"]] = dto
@@ -117,11 +127,8 @@ class Lotse:
                 continue
             ordner["Series"].append(dto["Id"])
             namen = {s["nr"]: s for s in t.get("staffeln") or []}
-            je_staffel: dict[int, list[dict]] = {}
-            for f in t.get("folgen") or []:
-                je_staffel.setdefault(f["staffel"], []).append(f)
-            sl, fl = [], []
-            for n in sorted(je_staffel):
+            sl = []
+            for n in sorted(int(k) for k in (t.get("staffel_folgen") or {})):
                 sid = kennung("staffel", dto["Id"], n)
                 s = namen.get(n) or {}
                 sdto = {"Id": sid, "Type": "Season", "Name": s.get("name") or (f"Staffel {n}" if n else "Extras"), "IndexNumber": n,
@@ -129,13 +136,51 @@ class Lotse:
                         "ImageTags": {"Primary": "p"} if s.get("bild") else {}, "UserData": {}}
                 items[sid] = sdto
                 sl.append(sdto)
-                for f in sorted(je_staffel[n], key=lambda x: x["folge"]):
-                    edto = self._folge(dto, sid, f, t)
-                    items[edto["Id"]] = edto
-                    fl.append(edto)
-            staffeln[dto["Id"]], folgen[dto["Id"]] = sl, fl
+                n_staffel[(dto["Id"], n)] = int(t["staffel_folgen"][str(n)])
+            staffeln[dto["Id"]] = sl
+            n_serie[dto["Id"]] = int(t.get("folgen_anzahl") or sum(n_staffel[(dto["Id"], n)] for n in (x["IndexNumber"] for x in sl)))
             dto["ChildCount"] = len(sl)
-        self._items, self._folder, self._staffeln, self._folgen = items, ordner, staffeln, folgen
+        self._items, self._folder, self._staffeln, self._n_serie, self._n_staffel = items, ordner, staffeln, n_serie, n_staffel
+
+    # ---- Folgen auf Abruf ------------------------------------------------------
+
+    def _serie_kopf(self, serie: dict) -> dict:
+        return {"name": serie["Name"], "jahr": serie.get("ProductionYear"), "tmdb": serie["ProviderIds"].get("Tmdb")}
+
+    def _folge_dto(self, serie: dict, f: dict) -> dict:
+        return self._folge(serie, kennung("staffel", serie["Id"], f["staffel"]), f, self._serie_kopf(serie))
+
+    def _serie_folgen(self, serie_id: str) -> list[dict]:
+        """Alle Folgen einer Serie (Staffel, dann Folge). Die zuletzt gebrauchten Serien bleiben im Speicher."""
+        if serie_id in self._folgen:
+            self._folgen.move_to_end(serie_id)
+            return self._folgen[serie_id]
+        serie = self._items.get(serie_id)
+        if not serie or serie["Type"] != "Series":
+            return []
+        roh = self._fetch(f"/intern/serie/{serie_id}/folgen")["folgen"]
+        liste = [self._folge_dto(serie, f) for f in sorted(roh, key=lambda x: (x["staffel"], x["folge"]))]
+        self._folgen[serie_id] = liste
+        while len(self._folgen) > SERIEN_MERKEN:
+            self._folgen.popitem(last=False)
+        for e in liste:
+            self._ep[e["Id"]] = e
+        return liste
+
+    def _episoden(self, ids: list[str]) -> dict[str, dict]:
+        """Einzelne Folgen nach Kennung; was fehlt, holt ein einziger Aufruf."""
+        fehlt = [i for i in dict.fromkeys(ids) if i not in self._ep]
+        for k in range(0, len(fehlt), 200):
+            for f in self._fetch("/intern/folgen", "POST", {"ids": fehlt[k:k + 200]})["folgen"]:
+                serie = self._items.get(f["serie"])
+                if serie:
+                    self._ep[f["id"]] = self._folge_dto(serie, f)
+        if len(self._ep) > FOLGEN_MERKEN:
+            self._ep = {i: self._ep[i] for i in list(self._ep)[-FOLGEN_MERKEN // 2:]}
+        return {i: self._ep[i] for i in ids if i in self._ep}
+
+    def _episode(self, item_id: str) -> dict | None:
+        return self._episoden([item_id]).get(item_id)
 
     def _quellen(self, t: dict, fassungen: list[dict]) -> list[dict]:
         out = []
@@ -320,14 +365,17 @@ class Lotse:
     def item(self, user_id: str, item_id: str) -> dict:
         from .jellyfin import JellyfinError
         self.auffrischen()
-        try:
-            return self._mit(user_id, [self._items[item_id]])[0]
-        except KeyError:
-            raise JellyfinError(404) from None
+        it = self._items.get(item_id) or self._episode(item_id)
+        if it is None:
+            raise JellyfinError(404)
+        return self._mit(user_id, [it])[0]
 
     def items_by_ids(self, user_id: str, ids: list[str]) -> dict[str, dict]:
         self.auffrischen()
-        return dict(zip((i for i in ids if i in self._items), self._mit(user_id, [self._items[i] for i in ids if i in self._items])))
+        folgen = self._episoden([i for i in ids if i not in self._items])
+        gefunden = [self._items.get(i) or folgen.get(i) for i in ids]
+        gefunden = [x for x in gefunden if x]
+        return dict(zip((x["Id"] for x in gefunden), self._mit(user_id, gefunden)))
 
     def seasons(self, user_id: str, series_id: str) -> list[dict]:
         self.auffrischen()
@@ -336,7 +384,7 @@ class Lotse:
     def episodes(self, user_id: str, series_id: str, **params: Any) -> list[dict]:
         self.auffrischen()
         p = self._p(params)
-        liste = self._folgen.get(series_id, [])
+        liste = self._serie_folgen(series_id)
         if p.get("seasonid"):
             liste = [e for e in liste if e["SeasonId"] == p["seasonid"]]
         if p.get("season") is not None:
@@ -349,8 +397,8 @@ class Lotse:
     def next_up(self, user_id: str, series_id: str) -> dict | None:
         """Wie Jellyfin: die angefangene Folge, sonst die nächste ungesehene nach der zuletzt gesehenen, sonst die erste reguläre."""
         self.auffrischen()
-        folgen = self._folgen.get(series_id, [])
-        nd = self._daten(user_id) if user_id else {"daten": {}, "favoriten": set()}
+        folgen = self._serie_folgen(series_id)
+        nd = self._daten(user_id)
         beruehrt = [e for e in folgen if e["Id"] in nd["daten"] and (nd["daten"][e["Id"]].get("gesehen") or (nd["daten"][e["Id"]].get("position_ms") or 0) > 0)]
         if beruehrt:
             letzte = max(beruehrt, key=lambda e: nd["daten"][e["Id"]].get("zuletzt") or "")
@@ -379,8 +427,8 @@ class Lotse:
 
     def first_bytes(self, item_id: str, source_id: str, count: int = 4096) -> bytes:
         """Platzhalter-Erkennung: Der Medienlotse weiß selbst, ob eine Fassung online ist."""
-        for q in self._items.get(item_id, {}).get("MediaSources", []) or [
-                q for e in self._folgen.get(self._items.get(item_id, {}).get("SeriesId", ""), []) if e["Id"] == item_id for q in e["MediaSources"]]:
+        it = self._items.get(item_id) or self._episode(item_id) or {}
+        for q in it.get("MediaSources") or []:
             if q["Id"] == source_id:
                 return b"\x01" if q["Lotse"]["online"] else bytes(count)
         return b""
@@ -396,7 +444,7 @@ class Lotse:
     def bild_ziel(self, item_id: str, art: str) -> tuple[str, str, int | None] | None:
         """Welches Bild des Medienlotsen zu (Titel, Primary|Backdrop|…) gehört: (Kennung, Art, Staffel) oder None."""
         self.auffrischen()
-        it = self._items.get(item_id)
+        it = self._items.get(item_id) or self._episode(item_id)
         if not it:
             return None
         if art == "Backdrop":
@@ -412,32 +460,45 @@ class Lotse:
     def _daten(self, uid: str | None) -> dict:
         """Nutzerdaten eines Profils, höchstens 5 Sekunden alt (Schreiben macht den Stand sofort ungültig)."""
         if not uid:
-            return {"daten": {}, "favoriten": set()}
+            return {"daten": {}, "favoriten": set(), "serien": {}, "je_serie": {}, "je_staffel": {}}
         hit = self._nd.get(uid)
         if hit and self._now() - hit[0] < 5:
             return hit[1]
         roh = self._fetch(f"/intern/nutzerdaten?profil={uid}")
-        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"])}
+        serien = roh.get("serien") or {}                 # Folge -> [Serie, Staffel]
+        je_serie: dict[str, dict] = {}
+        je_staffel: dict[tuple[str, int], int] = {}
+        for i, d in roh["daten"].items():
+            if i not in serien:
+                continue
+            sid, staffel = serien[i]
+            j = je_serie.setdefault(sid, {"beruehrt": 0, "gesehen": 0, "zuletzt": None, "zuletzt_gesehen": ""})
+            if d.get("gesehen"):
+                j["gesehen"] += 1
+                j["zuletzt_gesehen"] = max(j["zuletzt_gesehen"], d.get("zuletzt") or "")
+                je_staffel[(sid, staffel)] = je_staffel.get((sid, staffel), 0) + 1
+            if d.get("gesehen") or (d.get("position_ms") or 0) > 0:
+                j["beruehrt"] += 1
+            if d.get("zuletzt"):
+                j["zuletzt"] = max(j["zuletzt"] or "", d["zuletzt"])
+        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel}
         self._nd[uid] = (self._now(), nd)
         return nd
 
-    def _folgen_ids(self, serie: str) -> list[str]:
-        return [e["Id"] for e in self._folgen.get(serie, [])]
-
     def _gesehen(self, nd: dict, it: dict) -> bool:
         if it["Type"] == "Series":
-            ids = self._folgen_ids(it["Id"])
+            gesamt, gesehen = self._n_serie.get(it["Id"], 0), nd["je_serie"].get(it["Id"], {}).get("gesehen", 0)
         elif it["Type"] == "Season":
-            ids = [e["Id"] for e in self._folgen.get(it["SeriesId"], []) if e["SeasonId"] == it["Id"]]
+            gesamt, gesehen = self._n_staffel.get((it["SeriesId"], it["IndexNumber"]), 0), nd["je_staffel"].get((it["SeriesId"], it["IndexNumber"]), 0)
         else:
             return bool(nd["daten"].get(it["Id"], {}).get("gesehen"))
-        return bool(ids) and all(nd["daten"].get(i, {}).get("gesehen") for i in ids)
+        return gesamt > 0 and gesehen >= gesamt
 
     def _ud(self, nd: dict, it: dict) -> dict:
         d = nd["daten"].get(it["Id"]) or {}
         zuletzt = d.get("zuletzt")
         if it["Type"] == "Series":
-            zuletzt = max((nd["daten"][i]["zuletzt"] for i in self._folgen_ids(it["Id"]) if i in nd["daten"] and nd["daten"][i].get("zuletzt")), default=None)
+            zuletzt = nd["je_serie"].get(it["Id"], {}).get("zuletzt")
         return {"Played": self._gesehen(nd, it), "PlaybackPositionTicks": int(d.get("position_ms") or 0) * TICKS // 1000,
                 "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["favoriten"], "LastPlayedDate": zuletzt}
 
@@ -451,17 +512,16 @@ class Lotse:
     def user_data(self, user_id: str, item_id: str) -> dict:
         return self.item(user_id, item_id)["UserData"]
 
-    def _alle_folgen(self) -> dict[str, dict]:
-        return {e["Id"]: e for fl in self._folgen.values() for e in fl}
-
     def resume(self, user_id: str, folder: str, limit: int = 30) -> list[dict]:
         """Angefangene Filme und Folgen, zuletzt gesehen zuerst."""
         self.auffrischen()
         nd = self._daten(user_id)
         film = folder == kennung("bibliothek", "Movie")
-        quelle = {i: self._items[i] for i in self._folder["Movie"]} if film else self._alle_folgen()
-        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if i in quelle and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")), reverse=True)
-        return self._mit(user_id, [quelle[i] for _, i in treffer[:limit]])
+        gibt = (lambda i: i in self._items and self._items[i]["Type"] == "Movie") if film else (lambda i: i in nd["serien"])
+        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if gibt(i) and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")), reverse=True)[:limit]
+        ids = [i for _, i in treffer]
+        geladen = {i: self._items[i] for i in ids} if film else self._episoden(ids)
+        return self._mit(user_id, [geladen[i] for i in ids if i in geladen])
 
     def next_up_all(self, user_id: str, folder: str, limit: int = 20) -> list[dict]:
         """Je Serie die nächste ungesehene Folge nach der zuletzt gesehenen; Serien mit laufender Folge fehlen (die steht bei „Weiterschauen“)."""
@@ -470,8 +530,11 @@ class Lotse:
             return []
         nd = self._daten(user_id)
         out = []
-        for serie in self._folder["Series"]:
-            folgen = self._folgen.get(serie, [])
+        # Nur Serien, in denen etwas gesehen wurde und nichts offen ist; die jüngsten zuerst, bis genug zusammen sind
+        kandidaten = sorted(((j["zuletzt"] or "", sid) for sid, j in nd["je_serie"].items()
+                             if sid in self._items and j["beruehrt"] and j["beruehrt"] == j["gesehen"]), reverse=True)
+        for _, serie in kandidaten:
+            folgen = self._serie_folgen(serie)
             beruehrt = [(nd["daten"][e["Id"]].get("zuletzt") or "", e) for e in folgen
                         if e["Id"] in nd["daten"] and (nd["daten"][e["Id"]].get("gesehen") or (nd["daten"][e["Id"]].get("position_ms") or 0) > 0)]
             if not beruehrt or any(not nd["daten"][e["Id"]].get("gesehen") for _, e in beruehrt):
@@ -481,25 +544,25 @@ class Lotse:
                          and not nd["daten"].get(e["Id"], {}).get("gesehen")), None)
             if nach:
                 out.append((zuletzt, nach))
+            if len(out) >= limit:
+                break
         out.sort(key=lambda x: x[0], reverse=True)
         return self._mit(user_id, [e for _, e in out[:limit]])
 
     def series_last_played(self, user_id: str, series_id: str) -> str:
-        nd = self._daten(user_id)
-        return max((nd["daten"][i]["zuletzt"] or "" for i in self._folgen_ids(series_id) if i in nd["daten"] and nd["daten"][i].get("gesehen")), default="")
+        return self._daten(user_id)["je_serie"].get(series_id, {}).get("zuletzt_gesehen") or ""
 
     def recently_played(self, user_id: str, limit: int = 100) -> list[dict]:
         """Zuletzt gesehene Filme und Folgen sowie ganz gesehene Serien, jüngste zuerst."""
         self.auffrischen()
         nd = self._daten(user_id)
-        quelle = {**{i: self._items[i] for i in self._folder["Movie"]}, **self._alle_folgen()}
-        treffer = [(d["zuletzt"] or "", i) for i, d in nd["daten"].items() if i in quelle and d.get("gesehen")]
-        for serie in self._folder["Series"]:
-            if self._gesehen(nd, self._items[serie]):
-                treffer.append((self.series_last_played(user_id, serie), serie))
-                quelle[serie] = self._items[serie]
-        treffer.sort(reverse=True)
-        return self._mit(user_id, [quelle[i] for _, i in treffer[:limit]])
+        treffer = [(d["zuletzt"] or "", i) for i, d in nd["daten"].items()
+                   if d.get("gesehen") and (i in nd["serien"] or (i in self._items and self._items[i]["Type"] == "Movie"))]
+        treffer += [(j["zuletzt_gesehen"], sid) for sid, j in nd["je_serie"].items() if sid in self._items and self._gesehen(nd, self._items[sid])]
+        treffer = sorted(treffer, reverse=True)[:limit]
+        geladen = self._episoden([i for _, i in treffer if i in nd["serien"]])
+        quelle = {i: self._items.get(i) or geladen.get(i) for _, i in treffer}
+        return self._mit(user_id, [quelle[i] for _, i in treffer if quelle[i]])
 
     def _schreiben(self, user_id: str, methode: str, pfad: str, body: dict) -> None:
         self._fetch(pfad, methode, body)
@@ -510,8 +573,8 @@ class Lotse:
         if flag == "favorite":
             self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "favorit": on})
             return
-        ziele = [e["Id"] for e in self._folgen.get(item_id, [])] if it["Type"] == "Series" else \
-            [e["Id"] for e in self._folgen.get(it["SeriesId"], []) if e["SeasonId"] == item_id] if it["Type"] == "Season" else [item_id]
+        ziele = [e["Id"] for e in self._serie_folgen(item_id)] if it["Type"] == "Series" else \
+            [e["Id"] for e in self._serie_folgen(it["SeriesId"]) if e["SeasonId"] == item_id] if it["Type"] == "Season" else [item_id]
         for z in ziele:
             self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": z, "gesehen": on})
 
@@ -536,7 +599,7 @@ class Lotse:
     def quelle(self, item_id: str, version: str | None = None) -> dict | None:
         """Fassung eines Films oder einer Folge: die gewünschte, sonst die erste, die online ist."""
         self.auffrischen()
-        it = self._items.get(item_id) or self._alle_folgen().get(item_id)
+        it = self._items.get(item_id) or self._episode(item_id)
         if not it:
             return None
         quellen = it.get("MediaSources") or []
