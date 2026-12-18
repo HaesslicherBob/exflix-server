@@ -94,9 +94,9 @@ function build(kind, options, genre, ui) {
 
   // ---- Seitliche Menüs -----------------------------------------------------
   let drawer = null, up = null;
-  function show(title, parts, onUp) {
+  function show(title, parts, onUp, backLabel) {
     const body = h("div", { class: "list scroll", "data-nav": "y" }, parts);
-    const head = [h("h2", {}, title)];
+    const head = [backLabel && button(backLabel, () => onUp(), { icon: "back", "data-key": "back" }), h("h2", {}, title)].filter(Boolean);
     const box = h("aside", { class: "drawer", "data-modal": true, "aria-label": title }, head, body);
     drawer?.remove();
     drawer = box;
@@ -153,7 +153,7 @@ function build(kind, options, genre, ui) {
       return b;
     };
     const known = () => chosen().map((id) => ({ id, label: labels.get(f.id + ":" + id) || id }));
-    const { box, body } = show(f.label, f.searchable ? known().map(option) : f.options.map(option), () => openFilters(f.id));
+    const { box, body } = show(f.label, f.searchable ? known().map(option) : f.options.map(option), () => openFilters(f.id), "‹ Zurück zu den Filtern");
     if (!f.searchable) return;
     let timer, no = 0;
     const find = async (q) => {
