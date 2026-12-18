@@ -39,3 +39,12 @@ Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
 | `user_data(user_id, item_id)` | `dict` |  |
 | `set_flag(user_id, item_id, flag, on)` | `None` |  |
 | `save_user_data(user_id, item_id, data)` | `None` |  |
+
+## Zweiter Unterbau: `recommender/lotse.py` (A03, nur lesender Teil)
+
+`Lotse` erfüllt dieselben Methoden aus dem Medienlotsen-Katalog (`/intern/katalog`, braucht dessen PR „A03: Metadaten und Staffeln im Katalog“)
+und liefert Jellyfins Datenform, damit `present.py` unverändert arbeitet. Umgesetzt: `users`, `folders`, `item`, `items_by_ids`, `query`,
+`ordered_ids`, `newest_ids`, `movie_page`, `genre_names`, `filter_values`, `studio_names`, `seasons`, `episodes`, `next_up`, `episode_after`,
+`similar`, `first_bytes`. Alles mit Nutzerdaten (`resume`, `next_up_all`, `series_last_played`, `recently_played`, `user_data`, `set_flag`,
+`save_user_data`, Filter `Filters=`) und die Wiedergabe (`playback_info`, `report_*`) löst `NichtUmgesetzt` aus (A04/A07). Noch nicht in
+`main.py` verdrahtet: Jellyfin bleibt der Standard. `python -m recommender.vergleich` vergleicht beide Seiten lesend (Titelmengen, Genres, Folgen, Neueste).
