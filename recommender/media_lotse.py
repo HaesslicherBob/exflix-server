@@ -5,13 +5,13 @@ bei HLS stehen die Segmente unter `/hls/<id>/<sitzung>/<name>`, weil Player die 
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from starlette.background import BackgroundTask
 
 from .lotse import Lotse
 from .media import item_id
@@ -58,7 +58,16 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             await up.aclose()
             raise HTTPException(up.status_code if up.status_code in (404, 416) else 502, "Medium nicht verfügbar")
         out = {k: up.headers[k] for k in PASS if k in up.headers} | {"cache-control": "no-store"}
-        return StreamingResponse(up.aiter_raw(), up.status_code, out, background=BackgroundTask(up.aclose))
+
+        async def strom():
+            # `finally` läuft auch, wenn der Player mitten im Senden abbricht (Spulen). Ein BackgroundTask liefe dann nicht und
+            # die Verbindung zum Medienlotsen (und damit zum Anbieter) bliebe offen.
+            try:
+                async for stueck in up.aiter_raw():
+                    yield stueck
+            finally:
+                await asyncio.shield(up.aclose())
+        return StreamingResponse(strom(), up.status_code, out)
 
     @router.api_route("/stream/{id}", methods=["GET", "HEAD"], summary="Originaldatei (mit Range)")
     async def stream(request: Request, id: str, version: str | None = None) -> Response:
