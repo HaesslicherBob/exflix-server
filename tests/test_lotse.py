@@ -375,3 +375,13 @@ def test_serien_quellen_ohne_feld_fallen_auf_folgen_zurueck(lotse):
                 else {"daten": {}, "favoriten": [], "serien": {}} if "nutzerdaten" in p else katalog_antwort(p, KATALOG, m, b, quellen=False), now=lambda: 0.0)
     serie = alt.series_page(kennung("bibliothek", "Series"), 0, 10)
     assert series_traits(serie[0]) == series_traits(lotse.series_page(kennung("bibliothek", "Series"), 0, 10)[0]) == [{"quelle:Stream", "quelle:TO"}]
+
+
+def test_seiten_fuer_den_katalog_lesen_aus_einem_stand(lotse):
+    """Ändert sich der Stand ständig (laufende Analyse), darf nicht jede Katalogseite den ganzen Katalog neu laden."""
+    lotse.series_page(kennung("bibliothek", "Series"), 0, 10)
+    lotse.zeit[0] += 100   # länger als PRUEFEN, aber kürzer als der Seitenabstand
+    vorher = len(lotse.aufrufe)
+    lotse.series_page(kennung("bibliothek", "Series"), 10, 10)
+    lotse.movie_page(kennung("bibliothek", "Movie"), 0, 10)
+    assert len(lotse.aufrufe) == vorher, "keine Rückfrage beim Medienlotsen"

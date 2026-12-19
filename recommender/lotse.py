@@ -21,6 +21,7 @@ from typing import Any, Callable
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
 PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erfragt
+SEITEN_PRUEFEN = 1800  # Sekunden, der Katalog-Aufbau liest seine Seiten aus einem Stand (sonst lädt jede Seite alles neu, solange sich der Stand ständig ändert)
 ERLAUBT_MERKEN = 300  # Sekunden, so lange gilt die Liste der erlaubten Titel eines Profils mit Altersgrenze
 SERIEN_MERKEN = 400   # so viele Serien mit allen Folgen bleiben im Speicher (je Serie rund 100 KB), der Rest wird bei Bedarf geholt
 FOLGEN_MERKEN = 5000  # einzeln geholte Folgen (Weiterschauen, Verlauf)
@@ -96,10 +97,10 @@ class Lotse:
             raw = r.read()
         return json.loads(raw) if raw.strip() else None
 
-    def auffrischen(self, erzwingen: bool = False) -> None:
+    def auffrischen(self, erzwingen: bool = False, alter: float = PRUEFEN) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""
         with self._lock:
-            if not erzwingen and self._stand and self._now() - self._geprueft < PRUEFEN:
+            if not erzwingen and self._stand and self._now() - self._geprueft < alter:
                 return
             self._geprueft = self._now()
             stand = self._fetch("/intern/katalog/stand")["stand"]
@@ -389,13 +390,13 @@ class Lotse:
         return tuple(x["Id"] for x in self._treffer(p))
 
     def movie_page(self, folder: str, start: int, limit: int) -> list[dict]:
-        self.auffrischen()
+        self.auffrischen(alter=SEITEN_PRUEFEN)
         ids = self._folder["Movie"] if folder == kennung("bibliothek", "Movie") else []
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
     def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
         """Wie bei Jellyfin: Serien mit den Fassungen aller Folgen. Ohne `quellen` im Katalog werden die Folgen je Serie abgerufen (nicht gemerkt)."""
-        self.auffrischen()
+        self.auffrischen(alter=SEITEN_PRUEFEN)
         ids = self._folder["Series"] if folder == kennung("bibliothek", "Series") else []
         out = []
         for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]:
