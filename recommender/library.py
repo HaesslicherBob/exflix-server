@@ -365,7 +365,7 @@ class Library:
                    start: int, limit: int) -> LibraryPage:
         """4K, HDR und Quelle kennt nur der Katalog: dessen Titel mit den übrigen Filtern abfragen."""
         title = KINDS[kind][2]
-        if not self.catalog.ready:
+        if not self.catalog.knows(folder):
             return LibraryPage(items=[], total=0, total_text=f"Keine {title}", start=0,
                                message="Bildqualität und Quellen werden gerade eingelesen. Bitte in ein paar Minuten noch einmal versuchen.")
 

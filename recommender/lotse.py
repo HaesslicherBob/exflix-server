@@ -384,6 +384,24 @@ class Lotse:
         ids = self._folder["Movie"] if folder == kennung("bibliothek", "Movie") else []
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
+    def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
+        """Wie bei Jellyfin: Serien mit den Fassungen aller Folgen. Die Folgen werden nicht gemerkt."""
+        self.auffrischen()
+        ids = self._folder["Series"] if folder == kennung("bibliothek", "Series") else []
+        out = []
+        for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]:
+            serie = self._items[i]
+            try:
+                roh = self._fetch(f"/intern/serie/{i}/folgen")["folgen"]
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                roh = []
+            kopf = self._serie_kopf(serie)
+            out.append({"Id": i, "ProviderIds": serie["ProviderIds"],
+                        "MediaSources": [q for f in roh for q in self._quellen(kopf, f.get("fassungen") or [])]})
+        return out
+
     def genre_names(self, user_id: str, folder: str, item_type: str) -> list[str]:
         return sorted({g for x in self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id}) for g in x["Genres"]})
 

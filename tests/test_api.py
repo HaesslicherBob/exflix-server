@@ -518,6 +518,36 @@ def test_hdr_filter(client):
     assert total("source:NAS", "hdr:any") == total("source:Stream") == 0  # gilt für dieselbe Fassung
 
 
+def test_catalog_reads_series_sources(tmp_path):
+    from recommender.catalog import Catalog
+
+    class Jf:
+        def folders(self):
+            return [{"ItemId": LIB_SERIES, "CollectionType": "tvshows"}]
+
+        def series_page(self, folder, start, limit):
+            ep = lambda name: {"Name": name, "Protocol": "Http", "Path": "http://x/" + name}
+            return [{"Id": SERIES, "ProviderIds": {}, "MediaSources": [ep("2 Stream"), ep("3 TO")]},
+                    {"Id": "9" * 32, "ProviderIds": {}, "MediaSources": [ep("2 Stream")]}, {"Id": "8" * 32, "ProviderIds": {}, "MediaSources": []}]
+
+    c = Catalog(Jf(), tmp_path / "c.json", pause=0)
+    c.build()
+    again = Catalog(Jf(), tmp_path / "c.json")
+    again.load()
+    for x in (c, again):
+        assert x.knows(LIB_SERIES) and x.built
+        assert x.find(LIB_SERIES, set(), {"TO"}) == [SERIES]
+        assert sorted(x.find(LIB_SERIES, set(), {"Stream"})) == sorted([SERIES, "9" * 32])
+
+
+def test_series_source_filter(client):
+    series = {**P, "f": "source:TO"}
+    assert "eingelesen" in client.get("/api/v1/library/series", params=series).json()["message"]
+    client.app.state.service.library.catalog.folders = {LIB_SERIES: {SERIES: [{"quelle:TO", "quelle:Stream"}], "9" * 32: [{"quelle:Stream"}]}}
+    total = lambda *f: client.get("/api/v1/library/series", params={**P, "f": f}).json()["total"]
+    assert total("source:TO") == 1 and total("source:Stream") == total("source:TO", "source:Stream") == 1
+
+
 def test_ts_profile_only_lists_codecs_that_fit():
     from recommender.models import ClientCaps, PlaybackRequest
     from recommender.playback import device_profile
