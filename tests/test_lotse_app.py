@@ -58,6 +58,12 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.startswith("/intern/wiedergabe"):
             return self._json({"weg": "umpacken", "sitzung": "ab" * 8} if "geraet=browser" in self.path else {"weg": "direkt"})
         if self.path.startswith("/intern/hls/"):
+            for sid, code in (("cd" * 8, 404), ("ee" * 8, 503)):
+                if sid in self.path:
+                    self.send_response(code)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
             if self.path.endswith("index.m3u8"):
                 text = b"#EXTM3U\n#EXTINF:6,\nseg0.ts\n#EXT-X-ENDLIST\n"
             else:
@@ -159,6 +165,9 @@ def test_hls_playlist_und_segmente(client):
     assert seg.status_code == 200 and seg.content == b"TSDATA"
     assert client.get(f"/api/v1/hls/{M}/../../etc/passwd").status_code in (404, 400) and client.get(f"/api/v1/hls/{M}/{sid}/a%2Fb").status_code == 404
     assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid=zz").status_code == 404
+    assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid={'cd' * 8}").status_code == 404, "echte Ursache statt pauschal 502"
+    assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid={'ee' * 8}").status_code == 503
+    assert client.get(f"/api/v1/hls/{M}/{'cd' * 8}/s00041.ts").status_code == 404
     assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt").content == b"WEBVTT"
     client.post("/api/v1/progress", json={"item_id": M, "profile_id": U, "session_id": p["session_id"], "event": "stop", "position_ms": None, "duration_ms": None})
 
