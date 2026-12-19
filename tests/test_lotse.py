@@ -366,3 +366,12 @@ def test_serien_mit_fassungen_aller_folgen(lotse):
     assert [s["Id"] for s in serie] == [S] and lotse.series_page(kennung("bibliothek", "Movie"), 0, 10) == []
     assert series_traits(serie[0]) == [{"quelle:Stream", "quelle:TO"}]
     assert not lotse._ep, "die Folgen werden nicht gemerkt"
+    assert not any("/folgen" in a for a in lotse.aufrufe if isinstance(a, str)), "Herkunft kommt aus `quellen`, kein Abruf je Serie"
+
+
+def test_serien_quellen_ohne_feld_fallen_auf_folgen_zurueck(lotse):
+    from recommender.catalog import series_traits
+    alt = Lotse("http://y", "t", lambda p, m="GET", b=None: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile")
+                else {"daten": {}, "favoriten": [], "serien": {}} if "nutzerdaten" in p else katalog_antwort(p, KATALOG, m, b, quellen=False), now=lambda: 0.0)
+    serie = alt.series_page(kennung("bibliothek", "Series"), 0, 10)
+    assert series_traits(serie[0]) == series_traits(lotse.series_page(kennung("bibliothek", "Series"), 0, 10)[0]) == [{"quelle:Stream", "quelle:TO"}]

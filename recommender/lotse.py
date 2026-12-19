@@ -224,7 +224,16 @@ class Lotse:
             dto["MediaSources"] = self._quellen(t, t.get("fassungen") or [])
         else:
             dto["Status"] = m.get("status") or None
+            if "quellen" in t:   # neuere Medienlotsen nennen die Herkunft der Folgen schon im Katalog
+                dto["QuellenKurz"] = self._serie_quellen(t)
         return dto
+
+    @staticmethod
+    def _serie_quellen(t: dict) -> list[dict]:
+        """Herkunft der Folgen als schlanke Quellen: genug, damit `source_names` sie erkennt (Bezeichnung, Datei oder Stream)."""
+        return [{"Id": f"{t['id']}-{n}", "Protocol": "File" if q.get("art") == "datei" else "Http",
+                 "Path": f"/x{n}.mkv" if q.get("art") == "datei" else f"lotse:{t['id']}-{n}",
+                 "Name": f"{t['name']} [tmdbid-{t.get('tmdb')}] - {q.get('label') or ''}"} for n, q in enumerate(t.get("quellen") or [])]
 
     def _folge(self, serie: dict, sid: str, f: dict, t: dict) -> dict:
         m = f.get("meta") or {}
@@ -385,12 +394,15 @@ class Lotse:
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
     def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
-        """Wie bei Jellyfin: Serien mit den Fassungen aller Folgen. Die Folgen werden nicht gemerkt."""
+        """Wie bei Jellyfin: Serien mit den Fassungen aller Folgen. Ohne `quellen` im Katalog werden die Folgen je Serie abgerufen (nicht gemerkt)."""
         self.auffrischen()
         ids = self._folder["Series"] if folder == kennung("bibliothek", "Series") else []
         out = []
         for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]:
             serie = self._items[i]
+            if "QuellenKurz" in serie:   # Herkunft steht schon im Katalog: kein Abruf je Serie
+                out.append({"Id": i, "ProviderIds": serie["ProviderIds"], "MediaSources": serie["QuellenKurz"]})
+                continue
             try:
                 roh = self._fetch(f"/intern/serie/{i}/folgen")["folgen"]
             except urllib.error.HTTPError as e:
