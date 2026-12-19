@@ -177,3 +177,13 @@ def test_gesehen_markieren_geht_zum_medienlotsen(client):
     r = client.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True})
     assert r.status_code == 200
     assert (f"/intern/status", {"profil": U, "titel": M, "favorit": True}) in Medienlotse.schreib
+
+
+def test_serien_nach_quelle_filtern(client):
+    client.app.state.service.library.catalog.build()
+    liste = lambda *f: client.get("/api/v1/library/series", params={"profile_id": U, "f": list(f)}).json()
+    assert [c["title"] for c in liste("source:TO")["items"]] == ["7 vs. Wild"]
+    assert [c["title"] for c in liste("source:Stream")["items"]] == ["7 vs. Wild"]
+    assert liste("source:NAS")["total"] == 0, "keine Folge vom NAS"
+    assert liste("source:TO", "source:NAS")["total"] == 1, "mehrere Quellen gelten als „oder“"
+    assert liste()["total"] == 1

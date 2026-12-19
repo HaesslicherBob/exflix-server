@@ -11,6 +11,7 @@ def schlank(k):
             for f in folgen:
                 je[str(f["staffel"])] = je.get(str(f["staffel"]), 0) + 1
             t["folgen_anzahl"], t["staffel_folgen"] = len(folgen), je
+            t["quellen"] = [{"label": l, "art": a} for l, a in sorted({(x["label"], x["art"]) for f in folgen for x in f["fassungen"]})]
     return out
 
 

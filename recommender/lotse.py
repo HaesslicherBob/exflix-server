@@ -224,7 +224,14 @@ class Lotse:
             dto["MediaSources"] = self._quellen(t, t.get("fassungen") or [])
         else:
             dto["Status"] = m.get("status") or None
+            dto["QuellenKurz"] = self._serie_quellen(t)
         return dto
+
+    @staticmethod
+    def _serie_quellen(t: dict) -> list[dict]:
+        """Woher die Folgen einer Serie kommen, als schlanke Quellen: genug, damit `source_names` die Herkunft erkennt."""
+        return [{"Id": f"{t['id']}-{n}", "Protocol": "File" if q.get("art") == "datei" else "Http", "Path": f"/x{n}.mkv" if q.get("art") == "datei" else f"lotse:{t['id']}-{n}",
+                 "Name": f"{t['name']} [tmdbid-{t.get('tmdb')}] - {q.get('label') or ''}"} for n, q in enumerate(t.get("quellen") or [])]
 
     def _folge(self, serie: dict, sid: str, f: dict, t: dict) -> dict:
         m = f.get("meta") or {}
@@ -382,6 +389,12 @@ class Lotse:
     def movie_page(self, folder: str, start: int, limit: int) -> list[dict]:
         self.auffrischen()
         ids = self._folder["Movie"] if folder == kennung("bibliothek", "Movie") else []
+        return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
+
+    def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
+        """Eine Seite Serien mit ihrer Herkunft (`QuellenKurz`), nach Name sortiert (für den Katalog)."""
+        self.auffrischen()
+        ids = self._folder["Series"] if folder == kennung("bibliothek", "Series") else []
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
     def genre_names(self, user_id: str, folder: str, item_type: str) -> list[str]:

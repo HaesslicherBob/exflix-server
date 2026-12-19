@@ -1,4 +1,4 @@
-"""Bildqualität, Quellen und Doppelgänger aller Filme.
+"""Bildqualität, Quellen und Doppelgänger aller Filme; bei Serien nur die Quellen.
 
 Jellyfin kann nicht nach HDR filtern und erkennt 4K nur bei bereits geprüften Dateien.
 Deshalb geht dieser Katalog einmal am Tag in Ruhe durch die Filmbibliotheken und merkt
@@ -12,6 +12,7 @@ import logging
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from .jellyfin import Jellyfin, norm_id
@@ -19,7 +20,7 @@ from .present import distinct_sources, is_4k, source_names, streams_of
 
 PAGE = 500
 MAX_AGE = 24 * 3600
-FORMAT = 2  # Aufbau der gespeicherten Datei
+FORMAT = 3  # Aufbau der gespeicherten Datei
 SOURCE = "quelle:"
 
 Versions = list[set[str]]  # Merkmale je Fassung
@@ -29,7 +30,7 @@ log = logging.getLogger("uvicorn.error")
 def traits(item: dict) -> list[set[str]]:
     """Merkmale je Fassung, damit „4K“ und „TO“ zusammen eine 4K-Fassung von TO bedeuten."""
     out: list[set[str]] = []
-    sources = distinct_sources(item.get("MediaSources") or [])
+    sources = distinct_sources(item.get("MediaSources") or item.get("QuellenKurz") or [])
     for source, name in zip(sources, source_names(sources)):
         marks = {SOURCE + name.partition("/")[0]} if name else set()
         if is_4k(source):
@@ -57,13 +58,14 @@ class Catalog:
     def build(self) -> None:
         """Alle Filmbibliotheken lesen, die benutzte zuerst."""
         raw: list[tuple[str, dict[str, tuple[str | None, Versions]]]] = []
-        for folder in self._movie_folders():
+        for folder, page, tv in self._folders():
             titles: dict[str, tuple[str | None, Versions]] = {}
             start = 0
             while True:
-                items = self.jf.movie_page(folder, start, PAGE)
+                items = page(folder, start, PAGE)
                 for i in items:
-                    titles[norm_id(i["Id"])] = ((i.get("ProviderIds") or {}).get("Tmdb"), traits(i))
+                    tmdb = (i.get("ProviderIds") or {}).get("Tmdb")
+                    titles[norm_id(i["Id"])] = (f"tv{tmdb}" if tv and tmdb else tmdb, traits(i))   # Filme und Serien zählen getrennt
                 if len(items) < PAGE:
                     break
                 start += PAGE
@@ -74,12 +76,15 @@ class Catalog:
         self.built = time.time()
         self._save()
 
-    def _movie_folders(self) -> list[str]:
+    def _folders(self) -> list[tuple[str, Callable[[str, int, int], list[dict]], bool]]:
+        """Filmbibliotheken (die benutzte zuerst) und, wenn der Unterbau sie kennt, die Serienbibliotheken."""
         found = []
+        series = getattr(self.jf, "series_page", None)
         for f in self.jf.folders():
-            if f.get("ItemId") and f.get("CollectionType") == "movies":
-                found.append(((f.get("LibraryOptions") or {}).get("Enabled", True) is False, norm_id(f["ItemId"])))
-        return [i for _, i in sorted(found)]
+            kind = f.get("CollectionType")
+            if f.get("ItemId") and (kind == "movies" or (kind == "tvshows" and series)):
+                found.append((kind == "tvshows", (f.get("LibraryOptions") or {}).get("Enabled", True) is False, norm_id(f["ItemId"])))
+        return [(i, series if tv else self.jf.movie_page, tv) for tv, _, i in sorted(found, key=lambda x: (x[0], x[1], x[2]))]
 
     def _apply(self, raw: list[tuple[str, dict[str, tuple[str | None, Versions]]]]) -> None:
         ranges: dict[str, set[str]] = {}
@@ -133,10 +138,12 @@ class Catalog:
     def load(self) -> None:
         try:
             data = json.loads(self.path.read_text()) if self.path else {}
-            if data.get("format") != FORMAT:
+            if data.get("format") not in (FORMAT, FORMAT - 1):
                 return
             self.folders = {f: {i: [set(v) for v in m] for i, m in t.items()} for f, t in data["folders"].items()}
             self._twin, self.built = data["twin"], data["built"]
+            if data["format"] != FORMAT:
+                self.built = 0.0   # Filme stimmen weiter, die Serien fehlen noch: bald neu lesen
         except (OSError, ValueError, KeyError):
             pass  # wird neu aufgebaut
 

@@ -149,6 +149,14 @@ def test_bibliotheken_und_ordnung(lotse):
     assert lotse.query(parentId=lotse.folders()[1]["ItemId"], IncludeItemTypes="Series", Limit=0)[1] == 1
 
 
+def test_serien_kennen_ihre_herkunft(lotse):
+    serie_ordner = lotse.folders()[1]["ItemId"]
+    seite = lotse.series_page(serie_ordner, 0, 10)
+    assert [x["Name"] for x in seite] == ["7 vs. Wild"] and lotse.series_page(lotse.folders()[0]["ItemId"], 0, 10) == []
+    assert source_names(seite[0]["QuellenKurz"]) == ["Stream", "TO"], "gleiche Herkunft wie bei Filmen: aus der Bezeichnung"
+    assert "MediaSources" not in seite[0], "Serien selbst haben keine abspielbaren Fassungen"
+
+
 def test_stand_wird_hoechstens_alle_30_sekunden_erfragt(lotse):
     lotse.item("u", M)
     lotse.item("u", M)
