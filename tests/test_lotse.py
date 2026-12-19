@@ -358,3 +358,11 @@ def test_titel_nur_beim_anbieter_ist_nicht_abspielbar(lotse):
     finally:
         KATALOG["titel"][0].pop("nur_anbieter"), KATALOG["titel"][0].pop("verfuegbar_bei")
         KATALOG["titel"][0]["fassungen"] = vorher
+
+
+def test_serien_mit_fassungen_aller_folgen(lotse):
+    from recommender.catalog import series_traits
+    serie = lotse.series_page(kennung("bibliothek", "Series"), 0, 10)
+    assert [s["Id"] for s in serie] == [S] and lotse.series_page(kennung("bibliothek", "Movie"), 0, 10) == []
+    assert series_traits(serie[0]) == [{"quelle:Stream", "quelle:TO"}]
+    assert not lotse._ep, "die Folgen werden nicht gemerkt"

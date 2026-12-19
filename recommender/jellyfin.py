@@ -168,6 +168,14 @@ class Jellyfin:
                            Fields="MediaSources,ProviderIds", EnableImages="false", EnableTotalRecordCount="false",
                            SortBy="SortName", StartIndex=start, Limit=limit)
 
+    def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
+        """Eine Seite Serien, deren `MediaSources` die Fassungen aller Folgen sind (für den Katalog)."""
+        series = self._items("/Items", parentId=folder, Recursive="true", IncludeItemTypes="Series", Fields="ProviderIds",
+                             EnableImages="false", EnableTotalRecordCount="false", SortBy="SortName", StartIndex=start, Limit=limit)
+        return [{"Id": s["Id"], "ProviderIds": s.get("ProviderIds") or {},
+                 "MediaSources": [m for e in self._items(f"/Shows/{s['Id']}/Episodes", fields="MediaSources", enableImages="false")
+                                  for m in e.get("MediaSources") or []]} for s in series]
+
     def genre_names(self, user_id: str, folder: str, item_type: str) -> list[str]:
         return [g["Name"] for g in self._items("/Genres", userId=user_id, parentId=folder, includeItemTypes=item_type)]
 
