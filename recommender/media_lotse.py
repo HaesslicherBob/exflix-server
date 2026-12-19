@@ -6,7 +6,9 @@ bei HLS stehen die Segmente unter `/hls/<id>/<sitzung>/<name>`, weil Player die 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+import time
 from typing import Literal
 
 import httpx
@@ -17,6 +19,13 @@ from .lotse import Lotse
 from .media import item_id
 
 PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag")
+log = logging.getLogger("uvicorn.error")
+
+
+def _zeit() -> str:
+    return time.strftime("%d.%m. %H:%M:%S")
+
+
 _SID = re.compile(r"[0-9a-f]{16}")
 _SEG = re.compile(r"[\w.-]{1,80}")
 
@@ -56,7 +65,9 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
         if up.status_code >= 400:
             await up.aclose()
-            raise HTTPException(up.status_code if up.status_code in (404, 416) else 502, "Medium nicht verfügbar")
+            if pfad.startswith("/intern/hls/") or up.status_code not in (404, 416):
+                log.warning("%s %s: Medienlotse antwortet %s", _zeit(), "/".join(pfad.split("/")[-2:]), up.status_code)
+            raise HTTPException(up.status_code if up.status_code in (404, 416, 503) else 502, "Medium nicht verfügbar")
         out = {k: up.headers[k] for k in PASS if k in up.headers} | {"cache-control": "no-store"}
 
         async def strom():
@@ -88,7 +99,9 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             except httpx.HTTPError:
                 raise HTTPException(502, "Medienlotse nicht erreichbar") from None
             if up.status_code != 200:
-                raise HTTPException(502, "Playlist nicht verfügbar")
+                grund = (up.text or "")[:200]
+                log.warning("%s HLS-Playlist Sitzung %s: Medienlotse antwortet %s %s", _zeit(), sid[:6], up.status_code, grund)
+                raise HTTPException(up.status_code if up.status_code in (404, 503) else 502, f"Playlist nicht verfügbar ({up.status_code})")
             # Segmente relativ zur Playlist-Adresse; die Sitzung gehört in den Pfad, weil die Abfrage dabei verloren geht.
             text = "\n".join(l if not l or l.startswith("#") else f"{sid}/{l}" for l in up.text.splitlines())
             return Response(text + "\n", media_type="application/vnd.apple.mpegurl", headers={"cache-control": "no-store"})
