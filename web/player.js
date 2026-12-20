@@ -3,6 +3,7 @@ import { focus, focusFirst, setRoot } from "./nav.js";
 import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
+const NEXT_BEFORE_END = 25_000;   // wie in der TV-App
 
 export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
@@ -17,7 +18,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // Erscheint nur, solange das erkannte Intro läuft; sitzt über der Leiste, damit es auch bei ausgeblendeter Leiste erreichbar bleibt.
   const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
   skipBtn.hidden = true;
-  const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn,
+  // Wie in der TV-App: In den letzten 25 s „Nächste Folge“ anbieten, auch bei ausgeblendeter Leiste. Ohne Eingabe läuft die nächste Folge am Ende von selbst.
+  const nextOverlay = button("Nächste Folge", () => info?.next && replace(info.next.id), { icon: "next", primary: true, "data-skip": true });
+  nextOverlay.hidden = true;
+  const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
@@ -113,7 +117,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     fill.style.width = knob.style.left = `${share}%`;
     now.textContent = clock(at);
     total.textContent = all ? clock(all) : "";
-    skipBtn.hidden = !(info?.intro && started && at >= info.intro.start_ms - 500 && at < info.intro.end_ms - 1500);
+    nextOverlay.hidden = !(info?.next && started && all && all - at < NEXT_BEFORE_END && at < all);
+    if (!nextOverlay.hidden) skipBtn.hidden = true;
+    else skipBtn.hidden = !(info?.intro && started && at >= info.intro.start_ms - 500 && at < info.intro.end_ms - 1500);
     relabel(play, ...(video.paused ? ["Weiter", "play"] : ["Pause", "pause"]));
   }
 
