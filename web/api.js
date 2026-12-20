@@ -35,6 +35,8 @@ export const api = {
   browse: (kind, genre) => after(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
   favorites: () => call(`/favorites?${pid()}`),
   watchlist: () => call(`/watchlist?${pid()}`),
+  live: () => call(`/live?${pid()}`),
+  liveUrl: (id) => `/api/v1/live/${encodeURIComponent(id)}/stream?${pid()}`,
   wishes: () => call(`/wishes?${pid()}`),
   wishSearch: (q) => call(`/wishes/search?q=${encodeURIComponent(q)}&${pid()}`),
   wishAdd: (body) => post("/wishes", { profile_id: session.profile.id, ...body }),

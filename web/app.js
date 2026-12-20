@@ -4,6 +4,7 @@ import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
 import { trailerButton } from "./trailer.js";
 import { wishScreen } from "./wishes.js";
+import { liveScreen, livePlayer } from "./live.js";
 import { backButton, button, card, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
@@ -63,6 +64,8 @@ async function render() {
     if (page === "person" && id) return await showPerson(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
     if (page === "suche") return showSearch();
+    if (page === "live" && id) return showLivePlayer(id);
+    if (page === "live") return await showLive();
     if (page === "wuensche") return await showWishes();
     if (page === "favoriten") return await showFavorites(fresh);
     if (page === "merkliste") return await showFavorites(fresh, "watchlist", "Merkliste");
@@ -116,7 +119,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["live", "Live-TV", "#/live", "tv"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
@@ -236,6 +239,20 @@ function buildStart(slot, data) {
   return el;
 }
 const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played, c.badge])]));
+
+// ---- Live-TV ----------------------------------------------------------------
+async function showLive() {
+  const { el, load } = liveScreen(navBar, (id) => go(`#/live/${id}`));
+  await load();
+  mount("live", el);
+  refocus();
+}
+function showLivePlayer(id) {
+  const p = livePlayer(id, { leave: back, zap: (next) => go(`#/live/${next}`, true) });
+  mount("liveplayer", p.screen, () => p.close());
+  p.open();
+  focusFirst();
+}
 
 // ---- Wunschliste ------------------------------------------------------------
 async function showWishes() {
