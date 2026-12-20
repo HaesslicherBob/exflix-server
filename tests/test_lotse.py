@@ -203,7 +203,7 @@ def test_userdata_an_titeln_und_serien(lotse):
                                    F1: {"position_ms": 0, "gesehen": True, "anzahl": 2, "zuletzt": "2026-12-03"},
                                    F2: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-04"}}, "favoriten": [M]})
     film = lotse.item(U, M)
-    assert film["UserData"] == {"Played": False, "PlaybackPositionTicks": 600_000 * 10_000, "PlayCount": 0, "IsFavorite": True, "LastPlayedDate": "2026-12-02"}
+    assert film["UserData"] == {"Played": False, "PlaybackPositionTicks": 600_000 * 10_000, "PlayCount": 0, "IsFavorite": True, "IsWatchlist": False, "LastPlayedDate": "2026-12-02"}
     c = card(film)
     assert (c.favorite, c.play_label, c.progress_text.startswith("Noch")) == (True, "Fortsetzen", True)
     serie = lotse.item(U, S)
@@ -239,6 +239,14 @@ def test_filter_und_sortierung_nach_nutzerdaten(lotse):
     assert q(sortBy="PlayCount", sortOrder="Descending")[0] == "Matrix" and q(sortBy="DatePlayed", sortOrder="Descending")[0] == "Alter Film"
     with pytest.raises(NichtUmgesetzt):
         lotse.query(includeItemTypes="Movie", filters="IsPlayed")
+
+
+def test_merkliste_im_katalog(lotse):
+    lotse.nutzer.update({"daten": {}, "favoriten": [], "merkliste": [M]})
+    assert lotse.item(U, M)["UserData"]["IsWatchlist"] is True
+    assert [x["Name"] for x in lotse.query(userId=U, includeItemTypes="Movie", filters="IsWatchlist")[0]] == ["Matrix"]
+    lotse.set_flag(U, M, "watchlist", False)
+    assert [a for a in lotse.aufrufe if isinstance(a, tuple)][-1] == ("PUT", "/intern/status", {"profil": U, "titel": M, "merkliste": False})
 
 
 def test_schreiben_geht_an_den_medienlotsen(lotse):

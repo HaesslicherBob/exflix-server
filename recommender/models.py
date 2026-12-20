@@ -55,6 +55,7 @@ class Card(BaseModel):
     progress_text: str | None = Field(None, description='z. B. "Noch 43 Min."')
     played: bool = False
     favorite: bool = False
+    watchlist: bool = False
     badge: str | None = Field(None, description='Marke auf dem Bild, z. B. "Nächste Folge"')
     play_label: str = "Abspielen"
 
@@ -147,6 +148,8 @@ class Flags(BaseModel):
     favorite_label: str = Field(description="Beschriftung des Knopfs zum Umschalten")
     played: bool
     played_label: str
+    watchlist: bool = False
+    watchlist_label: str = Field("", description="Leer: dieser Unterbau kennt keine Merkliste, Knopf ausblenden")
 
 
 class Person(BaseModel):
@@ -191,6 +194,7 @@ class Detail(Card):
     play_item_id: str | None = Field(None, description="Was „Abspielen“ startet (bei Serien die nächste Folge)")
     favorite_label: str = ""
     played_label: str = ""
+    watchlist_label: str = Field("", description="Beschriftung des Merklisten-Knopfs; leer = Knopf ausblenden")
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
     available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")

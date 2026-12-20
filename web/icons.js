@@ -5,6 +5,8 @@ const PATHS = {
   tv: '<rect x="3" y="7" width="18" height="12.5" rx="2"/><path d="M8 3l4 4 4-4"/>',
   heart: '<path d="M12 20s-8-5-8-10.8A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.2C20 15 12 20 12 20z"/>',
   heartFull: '<path fill="currentColor" d="M12 20s-8-5-8-10.8A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.2C20 15 12 20 12 20z"/>',
+  bookmark: '<path d="M7 4h10v16l-5-3.8L7 20z"/>',
+  bookmarkFull: '<path fill="currentColor" d="M7 4h10v16l-5-3.8L7 20z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/>',
   trailer: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>',

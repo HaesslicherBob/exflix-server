@@ -295,16 +295,31 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
     def set_flag(id: str, body: m.FlagRequest, flag: str) -> m.Flags:
         iid, uid = item_id(id), user_id(body.profile_id)
+        if flag == "watchlist" and not getattr(jf, "hat_merkliste", False):
+            raise HTTPException(501, "Die Merkliste gibt es nur mit dem Medienlotsen")
         jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
         jf.set_flag(uid, iid, flag, body.on)
         now = card(jf.item(uid, iid))
-        svc.mark(uid, iid, favorite=now.favorite, played=now.played)
+        svc.mark(uid, iid, favorite=now.favorite, played=now.played, watchlist=now.watchlist)
         refresh_later(uid)
-        return flags(now.favorite, now.played)
+        return flags(now.favorite, now.played, now.watchlist if getattr(jf, "hat_merkliste", False) else None)
 
     @v1.put("/items/{id}/favorite", tags=["Titel"])
     def favorite(id: str, body: m.FlagRequest) -> m.Flags:
         return set_flag(id, body, "favorite")
+
+    @v1.put("/items/{id}/watchlist", tags=["Titel"])
+    def watchlist(id: str, body: m.FlagRequest) -> m.Flags:
+        return set_flag(id, body, "watchlist")
+
+    @v1.get("/watchlist", tags=["Filme und Serien"])
+    def watchlist_rows(profile_id: str) -> m.RowList:
+        uid = user_id(profile_id)
+        rows = [m.Row(id=kind, title=title, items=[card(i) for i in library.watchlist(uid, kind)])
+                for kind, title in (("movies", "Filme"), ("series", "Serien"))]
+        rows = [r for r in rows if r.items]
+        return m.RowList(rows=rows, message=None if rows else
+                         "Deine Merkliste ist leer. Wähle bei einem Film oder einer Serie „Auf die Merkliste“.")
 
     @v1.put("/items/{id}/played", tags=["Titel"])
     def played(id: str, body: m.FlagRequest) -> m.Flags:

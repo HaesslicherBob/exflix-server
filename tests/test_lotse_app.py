@@ -251,3 +251,14 @@ def test_profil_pin(client):
     gesperrt = client.post(f"/api/v1/profiles/{luke}/pin", json={"pin": "gesperrt"}).json()
     assert gesperrt["wait_s"] == 30 and "30 Sekunden" in gesperrt["message"]
     assert client.post(f"/api/v1/profiles/{'9' * 32}/pin", json={"pin": "1"}).status_code == 404
+
+
+def test_merkliste_umschalten_und_anzeigen(client):
+    Medienlotse.schreib.clear()
+    r = client.put(f"/api/v1/items/{M}/watchlist", json={"profile_id": U, "on": True})
+    assert r.status_code == 200
+    assert (f"/intern/status", {"profil": U, "titel": M, "merkliste": True}) in Medienlotse.schreib
+    d = client.get(f"/api/v1/items/{M}", params={"profile_id": U}).json()
+    assert d["watchlist_label"] == "Auf die Merkliste"          # der Fake meldet noch eine leere Liste
+    assert r.json()["watchlist_label"] in ("Auf die Merkliste", "Von der Merkliste entfernen")
+    assert client.get("/api/v1/watchlist", params={"profile_id": U}).json()["message"].startswith("Deine Merkliste ist leer")

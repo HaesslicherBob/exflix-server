@@ -108,6 +108,7 @@ class Recommender:
             shared["neu"],
             *self.weil_du_gesehen(watched, seen),
             shared["beliebt"],
+            RowPlan.of("merkliste", "Deine Merkliste", self.library.watchlist(user_id, "movies") + self.library.watchlist(user_id, "series")),
             RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series")),
             *self.genre_rows(seed, seen),
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),

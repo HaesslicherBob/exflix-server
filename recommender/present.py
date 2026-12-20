@@ -103,13 +103,18 @@ def card(it: dict, in_season: bool = False) -> Card:
         overview=(it.get("Overview") or "").strip() or None, year=year, meta=meta,
         genres=it.get("Genres") or [], images=images(it), runtime_ms=runtime,
         position_ms=position, progress=progress, progress_text=progress_text,
-        played=bool(ud.get("Played")), favorite=bool(ud.get("IsFavorite")), play_label="Fortsetzen" if position else "Abspielen",
+        played=bool(ud.get("Played")), favorite=bool(ud.get("IsFavorite")), watchlist=bool(ud.get("IsWatchlist")), play_label="Fortsetzen" if position else "Abspielen",
     )
 
 
-def flags(favorite: bool, played: bool) -> Flags:
+def watchlist_label(watchlist: bool | None) -> str:
+    return "" if watchlist is None else "Von der Merkliste entfernen" if watchlist else "Auf die Merkliste"
+
+
+def flags(favorite: bool, played: bool, watchlist: bool | None = None) -> Flags:
     return Flags(favorite=favorite, favorite_label="Aus Favoriten entfernen" if favorite else "Zu Favoriten",
-                 played=played, played_label="Als ungesehen markieren" if played else "Als gesehen markieren")
+                 played=played, played_label="Als ungesehen markieren" if played else "Als gesehen markieren",
+                 watchlist=bool(watchlist), watchlist_label=watchlist_label(watchlist))
 
 
 def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
@@ -127,8 +132,8 @@ def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
         facts.append(f"Originaltitel: {it['OriginalTitle']}")
 
     data = base.model_dump()
-    labels = flags(base.favorite, base.played)
-    out = Detail(**data, favorite_label=labels.favorite_label, played_label=labels.played_label, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast,
+    labels = flags(base.favorite, base.played, base.watchlist if "IsWatchlist" in (it.get("UserData") or {}) else None)
+    out = Detail(**data, favorite_label=labels.favorite_label, played_label=labels.played_label, watchlist_label=labels.watchlist_label, tagline=(it.get("Taglines") or [None])[0], facts=facts, cast=cast,
                  available_at=list(it.get("StreamingProviders") or []))
     if it.get("NurAnbieter"):       # keine Datei mehr, nur noch beim Streaminganbieter: nichts zum Abspielen
         out.play_hint = "Nicht in deinen Quellen"

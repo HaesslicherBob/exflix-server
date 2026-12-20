@@ -68,6 +68,7 @@ def _streams(a: dict | None) -> list[dict]:
 
 class Lotse:
     """Gleiche Methoden wie `Jellyfin`; `token` und `base` werden nur für den Abruf gebraucht."""
+    hat_merkliste = True
 
     def __init__(self, base_url: str, token: str, fetch: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
         self.base, self.token, self._now = base_url.rstrip("/"), token, now
@@ -391,6 +392,8 @@ class Lotse:
                 liste = [x for x in liste if not self._gesehen(nd, x)]
             elif f == "IsFavorite":
                 liste = [x for x in liste if x["Id"] in nd["favoriten"]]
+            elif f == "IsWatchlist":
+                liste = [x for x in liste if x["Id"] in nd["merkliste"]]
             elif f == "IsResumable":
                 liste = [x for x in liste if x["Type"] != "Series" and (nd["daten"].get(x["Id"], {}).get("position_ms") or 0) > 0 and not self._gesehen(nd, x)]
             else:
@@ -613,7 +616,7 @@ class Lotse:
     def _daten(self, uid: str | None) -> dict:
         """Nutzerdaten eines Profils, höchstens 5 Sekunden alt (Schreiben macht den Stand sofort ungültig)."""
         if not uid:
-            return {"daten": {}, "favoriten": set(), "serien": {}, "je_serie": {}, "je_staffel": {}}
+            return {"daten": {}, "favoriten": set(), "merkliste": set(), "serien": {}, "je_serie": {}, "je_staffel": {}}
         hit = self._nd.get(uid)
         if hit and self._now() - hit[0] < 5:
             return hit[1]
@@ -634,7 +637,7 @@ class Lotse:
                 j["beruehrt"] += 1
             if d.get("zuletzt"):
                 j["zuletzt"] = max(j["zuletzt"] or "", d["zuletzt"])
-        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel}
+        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "merkliste": set(roh.get("merkliste") or []), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel}
         self._nd[uid] = (self._now(), nd)
         return nd
 
@@ -653,7 +656,7 @@ class Lotse:
         if it["Type"] == "Series":
             zuletzt = nd["je_serie"].get(it["Id"], {}).get("zuletzt")
         return {"Played": self._gesehen(nd, it), "PlaybackPositionTicks": int(d.get("position_ms") or 0) * TICKS // 1000,
-                "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["favoriten"], "LastPlayedDate": zuletzt}
+                "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["favoriten"], "IsWatchlist": it["Id"] in nd["merkliste"], "LastPlayedDate": zuletzt}
 
     def _mit(self, uid: str | None, items: list[dict]) -> list[dict]:
         """Kopien mit `UserData` dieses Profils; ohne Profil bleibt der Katalogstand."""
@@ -725,6 +728,9 @@ class Lotse:
         it = self.item(user_id, item_id)
         if flag == "favorite":
             self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "favorit": on})
+            return
+        if flag == "watchlist":
+            self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "merkliste": on})
             return
         ziele = [e["Id"] for e in self._serie_folgen(item_id)] if it["Type"] == "Series" else \
             [e["Id"] for e in self._serie_folgen(it["SeriesId"]) if e["SeasonId"] == item_id] if it["Type"] == "Season" else [item_id]
