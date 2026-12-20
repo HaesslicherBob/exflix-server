@@ -158,6 +158,18 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     def profiles() -> list[m.Profile]:
         return [profile(n, u) for n, u in enumerate(jf.users())]
 
+    @v1.post("/profiles/{id}/pin", tags=["Profile"])
+    def profile_pin(id: str, body: m.PinRequest) -> m.PinResult:
+        """PIN eines Profils prüfen. Schützt nur den Wechsel in das Profil (kein Login); der Medienlotse sperrt nach Fehlversuchen."""
+        uid = user_id(id)
+        pruefen = getattr(jf, "pin_pruefen", None)
+        if pruefen is None:
+            return m.PinResult(ok=True)
+        r = pruefen(uid, body.pin)
+        wait = int(r.get("warten") or 0)
+        return m.PinResult(ok=bool(r.get("ok")), wait_s=wait,
+                           message=None if r.get("ok") else (f"Zu viele Versuche. Bitte {wait} Sekunden warten." if wait else "Falsche PIN."))
+
     @v1.get("/home", tags=["Start"], responses={503: {"description": "Startseite wird vorbereitet"}})
     def home(profile_id: str) -> m.Home:
         return home_of(user_id(profile_id))[0]

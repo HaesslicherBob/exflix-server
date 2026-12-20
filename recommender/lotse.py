@@ -287,7 +287,12 @@ class Lotse:
 
     def users(self) -> list[dict]:
         self.auffrischen()
-        return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
+        return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "HasPin": bool(p.get("pin")),
+                 "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
+
+    def pin_pruefen(self, user_id: str, pin: str) -> dict:
+        """Fragt den Medienlotsen (der die PIN gespeichert hat und gegen Raten sperrt)."""
+        return self._fetch(f"/intern/profil/{user_id}/pin", "POST", {"pin": pin})
 
     def folders(self) -> list[dict]:
         self.auffrischen()

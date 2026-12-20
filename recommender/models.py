@@ -19,6 +19,17 @@ class Profile(BaseModel):
     initial: str
     color: str = Field(description="Avatarfarbe, falls kein Bild vorhanden ist (#RRGGBB)")
     avatar: str | None = None
+    pin: bool = Field(False, description="Das Profil ist durch eine PIN geschützt: vor dem Wechsel `POST /profiles/{id}/pin` aufrufen")
+
+
+class PinRequest(BaseModel):
+    pin: str = Field("", max_length=32)
+
+
+class PinResult(BaseModel):
+    ok: bool
+    wait_s: int = Field(0, description="Nach zu vielen Fehlversuchen: so viele Sekunden warten")
+    message: str | None = None
 
 
 class Images(BaseModel):
