@@ -31,6 +31,10 @@ LIVE_MERKEN = 30   # Sekunden, so lange gilt die Senderliste
 FOLGEN_MERKEN = 5000  # einzeln geholte Folgen (Weiterschauen, Verlauf)
 
 
+def _sendung(x: dict | None) -> dict | None:
+    return {"title": x["titel"], "start": x["start"], "stop": x["stop"]} if x else None
+
+
 class NichtUmgesetzt(NotImplementedError):
     """Gehört zu einer späteren Aufgabe (siehe ablosung/ARBEITSPLAN.md im Repo medienlotse)."""
 
@@ -134,11 +138,19 @@ class Lotse:
         roh = self._fetch("/intern/kanaele")
         kanaele = [{"id": str(k["id"]), "number": k.get("nummer"), "name": k["name"], "logo": k.get("logo") or None,
                     "group": k.get("gruppe") or None, "categories": list(k.get("kategorien") or []),
+                    "now": _sendung(k.get("jetzt")), "next": _sendung(k.get("danach")),
                     "marke": str(k["url"]).rstrip("/").rsplit("/", 1)[-1].split(".")[0]} for k in roh.get("kanaele") or []]
         out = {"categories": list(roh.get("kategorien") or []), "channels": kanaele}
         with self._lock:
             self._live = (self._now(), out)
         return out
+
+    def live_epg(self, kanal: str, von: float | None = None, bis: float | None = None) -> dict:
+        """Programm eines Senders (Unix-Zeit) aus dem Medienlotsen."""
+        q = "&".join(f"{k}={float(v)}" for k, v in (("von", von), ("bis", bis)) if v is not None)
+        roh = self._fetch(f"/intern/kanaele/{int(kanal)}/epg" + (f"?{q}" if q else ""))
+        return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None}
+                                                         for x in roh.get("sendungen") or []]}
 
     def auffrischen(self, erzwingen: bool = False, alter: float = PRUEFEN) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""

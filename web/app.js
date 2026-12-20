@@ -242,9 +242,9 @@ const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c)
 
 // ---- Live-TV ----------------------------------------------------------------
 async function showLive() {
-  const { el, load } = liveScreen(navBar, (id) => go(`#/live/${id}`));
+  const { el, load, close } = liveScreen(navBar, (id) => go(`#/live/${id}`));
   await load();
-  mount("live", el);
+  mount("live", el, close);
   refocus();
 }
 function showLivePlayer(id) {

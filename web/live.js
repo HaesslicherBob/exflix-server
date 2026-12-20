@@ -1,40 +1,145 @@
 // Live-TV: Senderliste mit Kategorien und Suche, Wiedergabe als MPEG-TS (mpegts.js) über das Backend, Hoch/Runter wechselt den Sender.
 import { api, session } from "./api.js";
 import { backButton, button, h, toast, waiting } from "./ui.js";
+import { focus } from "./nav.js";
 
 let data = null, loadedAt = 0, shown = [];   // `shown`: Sender in der Reihenfolge der zuletzt gezeigten Liste (Zapping)
 const state = { category: "", query: "" };
 
 async function channels() {
-  if (!data || Date.now() - loadedAt > 30_000) { data = await api.live(); loadedAt = Date.now(); }
+  if (!data || Date.now() - loadedAt > 30_000) {
+    data = await api.live(); loadedAt = Date.now();
+    data.skew = typeof data.time === "number" ? data.time * 1000 - Date.now() : 0;   // Serveruhr statt Geräteuhr: Boxen gehen oft falsch
+  }
   return data;
 }
+const nowSec = () => (Date.now() + (data?.skew || 0)) / 1000;
+
+// ---- Zeitangaben (rein, damit sie sich einzeln prüfen lassen) ----------------------
+export const clock = (sec) => new Date(sec * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+export const minutes = (m) => (m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}`);
+export function relative(p, now) {
+  if (p.start <= now && now < p.stop) return "läuft";
+  if (p.stop <= now) return `vor ${minutes(Math.max(1, Math.round((now - p.stop) / 60)))}`;
+  return `in ${minutes(Math.max(1, Math.round((p.start - now) / 60)))}`;
+}
+export const progress = (p, now) => (p ? Math.max(0, Math.min(100, ((now - p.start) / (p.stop - p.start)) * 100)) : 0);
+const day = (sec) => new Date(sec * 1000).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
 
 export function liveScreen(navBar, openChannel) {
-  const chips = h("div", { class: "chips", "data-nav": "x" }), list = h("div", { class: "channels", "data-nav": "grid" });
+  const chips = h("div", { class: "chips", "data-nav": "x" }), list = h("div", { class: "channels", "data-nav": "y" });
+  const epgBox = h("div", { class: "epg", "data-nav": "y" }), detail = h("div", { class: "epgdetail" });
   const note = h("p", { class: "muted", style: { padding: "0 var(--safe-x)" } });
-  let timer;
+  const rows = new Map(), epgCache = new Map();   // Sender-Kennung -> Zeile bzw. { zeit, programm }
+  let timer, selected = "", epgTimer, ticker, refreshing = false;
+
+  const paint = (c) => {
+    const r = rows.get(c.id);
+    if (!r) return;
+    r.now.textContent = c.now?.title ?? "";
+    r.bar.style.width = `${progress(c.now, nowSec())}%`;
+    r.bar.parentElement.hidden = !c.now;
+  };
+  const tick = async () => {
+    if (!data) return;
+    data.channels.forEach(paint);
+    const t = nowSec();
+    if (!refreshing && data.channels.some((c) => c.now && c.now.stop <= t)) {   // Sendung vorbei: Liste neu holen
+      refreshing = true;
+      try {
+        loadedAt = 0;
+        const fresh = await channels();
+        for (const c of fresh.channels) { const old = rows.get(c.id)?.c; if (old) Object.assign(old, { now: c.now, next: c.next }); }
+        data.channels.forEach(paint);
+        if (selected) epgCache.delete(selected), showEpg(selected);
+      } catch { /* beim nächsten Takt wieder */ } finally { refreshing = false; }
+    }
+  };
+
+  const showDetail = (p, c) => {
+    detail.replaceChildren(
+      h("p", { class: "muted" }, c ? `${c.number ? c.number + "  " : ""}${c.name}` : ""),
+      h("h2", {}, p?.title ?? "Keine Programmdaten"),
+      p ? h("p", { class: "muted" }, `${sameDay(p.start, nowSec()) ? "" : day(p.start) + " "}${clock(p.start)}–${clock(p.stop)} · ${minutes(Math.round((p.stop - p.start) / 60))}`) : null,
+      p ? h("p", { class: "desc" }, p.description || "Keine Beschreibung.") : null);
+  };
+  async function showEpg(id) {
+    const c = rows.get(id)?.c, hit = epgCache.get(id);
+    let list_ = hit && Date.now() - hit.zeit < 60_000 ? hit.programm : null;
+    if (!list_) {
+      epgBox.replaceChildren(h("p", { class: "muted" }, "Programm wird geladen …"));
+      try { list_ = (await api.liveEpg(id)).programmes; epgCache.set(id, { zeit: Date.now(), programm: list_ }); } catch { list_ = null; }
+      if (id !== selected) return;   // inzwischen anderer Sender markiert
+    }
+    if (!list_?.length) {
+      epgBox.replaceChildren(h("p", { class: "muted" }, list_ ? "Für diesen Sender gibt es kein Programm." : "Programm nicht erreichbar."));
+      return showDetail(null, c);
+    }
+    const t = nowSec();
+    let current = null, lastDay = null;
+    const nodes = [];
+    for (const p of list_) {
+      const d = new Date(p.start * 1000).toDateString();
+      if (d !== lastDay && !sameDay(p.start, t)) nodes.push(h("p", { class: "epgday" }, day(p.start)));
+      lastDay = d;
+      const running = p.start <= t && t < p.stop;
+      const b = h("button", { type: "button", class: `prog${running ? " now" : ""}${p.stop <= t ? " past" : ""}`, "data-key": `p${id}-${p.start}`,
+        onfocus: () => showDetail(p, c), onclick: () => { if (running) openChannel(id); } },
+        h("span", { class: "time" }, `${clock(p.start)}–${clock(p.stop)}`), h("span", { class: "rel" }, relative(p, t)), h("span", { class: "t" }, p.title));
+      if (running) current = b;
+      nodes.push(b);
+    }
+    epgBox.replaceChildren(...nodes);
+    showDetail(list_.find((p) => p.start <= t && t < p.stop) ?? list_.find((p) => p.start > t) ?? list_[0], c);
+    if (current) epgBox.scrollTop = Math.max(0, current.offsetTop - epgBox.offsetTop - 60);
+  }
+  const select = (id) => {
+    if (id === selected) return;
+    selected = id;
+    clearTimeout(epgTimer);
+    epgTimer = setTimeout(() => showEpg(id), 200);   // beim Durchblättern nicht jeden Sender abfragen
+  };
+  list.addEventListener("focusin", (e) => { const b = e.target.closest(".channel"); if (b) select(b.dataset.id); });
+
   const draw = () => {
     const q = state.query.trim().toLowerCase();
     const found = data.channels.filter((c) => (!state.category || c.categories.includes(state.category)) && (!q || c.name.toLowerCase().includes(q)));
     shown = found.map((c) => c.id);
-    list.replaceChildren(...found.map((c) => h("button", { type: "button", class: "channel", "data-key": "k" + c.id, onclick: () => openChannel(c.id) },
-      c.logo ? h("img", { src: c.logo, alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : h("span", { class: "no" }, c.number ?? ""),
-      h("span", { class: "n" }, c.name))));
+    rows.clear();
+    list.replaceChildren(...found.map((c) => {
+      const now = h("small", { class: "now" }), bar = h("i"), r = { c, now, bar };
+      rows.set(c.id, r);
+      return h("button", { type: "button", class: "channel", "data-key": "k" + c.id, "data-id": c.id, onclick: () => openChannel(c.id) },
+        c.logo ? h("img", { src: c.logo, alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : h("span", { class: "no" }, c.number ?? ""),
+        h("span", { class: "n" }, h("b", {}, c.name), now, h("span", { class: "nowbar" }, bar)));
+    }));
+    found.forEach(paint);
     note.textContent = found.length ? "" : data.channels.length ? "Kein Sender passt." : "Noch keine Sender eingerichtet.";
     for (const b of chips.children) b.setAttribute("aria-pressed", String((b.dataset.cat || "") === state.category));
+    if (found.length && !rows.has(selected)) { selected = ""; select(found[0].id); }
+    if (!found.length) { epgBox.replaceChildren(); detail.replaceChildren(); }
   };
   const input = h("input", { type: "search", placeholder: "Sender suchen", "aria-label": "Sender suchen", autocomplete: "off", "data-key": "q", value: state.query,
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { state.query = e.target.value; draw(); }, 250); } });
   const el = h("section", { class: "screen scroll live favorites" }, navBar("live"), h("div", { class: "head" }, h("h1", {}, "Live-TV")),
-    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, list);
+    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, detail));
+  // Rechts springt von der Senderliste ins Programm, links zurück.
+  el.onKey = (e) => {
+    const inList = list.contains(document.activeElement), inEpg = epgBox.contains(document.activeElement);
+    if (e.key === "ArrowRight" && inList) { const t = epgBox.querySelector(".now") || epgBox.querySelector(".prog"); if (t) { focus(t); return true; } }
+    if (e.key === "ArrowLeft" && inEpg) { focus(rows.get(selected) ? list.querySelector(`[data-id="${CSS.escape(selected)}"]`) : list.querySelector(".channel")); return true; }
+    return false;
+  };
   const load = async () => {
     const d = await channels();
     chips.replaceChildren(...["", ...d.categories].map((name) => h("button", { type: "button", class: "btn", "data-cat": name, "data-key": "c-" + name,
       onclick: () => { state.category = name; draw(); } }, name || "Alle")));
     draw();
+    ticker = setInterval(tick, 20_000);
   };
-  return { el, load };
+  const close = () => { clearInterval(ticker); clearTimeout(epgTimer); clearTimeout(timer); };
+  return { el, load, close };
 }
 
 export function livePlayer(id, { leave, zap }) {

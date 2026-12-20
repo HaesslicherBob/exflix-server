@@ -39,7 +39,8 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | PUT `/items/{id}/watchlist` | `{"profile_id", "on"}` | `Flags` (mit `watchlist`, `watchlist_label`); nur mit Medienlotse, sonst 501. Ganz gesehene Filme verlassen die Merkliste von selbst |
 | GET `/watchlist` | `profile_id` | `RowList` (Filme, Serien) |
 | GET `/items/{id}/trailer` | `profile_id` | `Trailer` (YouTube-Kennung, `embed_url`, `watch_url`, optional `stream_url`); 404 ohne Trailer. `/status` meldet in `trailers`, ob das an ist (`off`, `embed`, `stream`) |
-| GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |
+| GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`, `now`/`next` mit `title`, `start`, `stop` in Unix-Sekunden oder `null`) und `time` (Serveruhr, Unix-Sekunden). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |
+| GET `/live/{id}/epg` | `profile_id`, optional `von`, `bis` (Unix-Sekunden; Standard −3 h bis +24 h) | Programm des Senders: `time` und `programmes` (`title`, `start`, `stop`, `description`). 403 bei Altersgrenze, 404 unbekannter Sender |
 | GET `/live/{id}/stream` | `profile_id` | Strom des Senders als MPEG-TS (läuft, bis der Client trennt; das gibt den Anbieterplatz frei) |
 | GET `/live/{id}/logo` | | Senderlogo (vom Backend geholt, weil die Seite nur eigene Bilder lädt) |
 | GET `/wishes` | `profile_id` | `WishList` (eigene Wünsche mit `status`: verfuegbar, offen, erledigt, abgelehnt; `item_id` gesetzt = liegt schon in der Bibliothek) |
