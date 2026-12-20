@@ -53,7 +53,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | POST `/progress` | `ProgressRequest` | `ProgressResult` (`time_left_s`/`time_message`: Tageslimit und Schlafenszeit des Profils aus dem Medienlotsen; bei 0 Wiedergabe beenden und die Meldung zeigen). `/playback` antwortet bei 0 mit 409 und dem Grund |
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
-| GET `/avatar/{id}`, `/stream/{id}`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
+| GET `/avatar/{id}`, `/stream/{id}`, `/trickplay/…`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
 
 `kind` ist `movies` oder `series`.
 
@@ -127,11 +127,14 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 // outro: nur bei Folgen, wenn im Medienlotsen ein Abspann eingestellt ist. Ab `lead_ms` vor dem Ende „Nächste Folge“ anbieten; ohne Eingabe nach `auto_ms`
 // automatisch weiter (0 = erst am Ende). Ohne outro gilt: Angebot in den letzten 25 s, Sprung am Ende.
 @Serializable data class Outro(val lead_ms: Long, val auto_ms: Long)
+// Vorschaubilder beim Spulen (nur mit dem Medienlotsen und eingeschalteter Einstellung): Bild n gehört zu Position n * interval_ms.
+// url_template enthält {n}; GET liefert ein JPEG (width x height).
+@Serializable data class Trickplay(val interval_ms: Long, val width: Int, val height: Int, val count: Int, val url_template: String)
 @Serializable data class Playback(
     val item_id: String, val session_id: String, val title: String, val subtitle: String? = null,
     val mode: String /* direct | hls */, val url: String, val start_ms: Long, val duration_ms: Long? = null,
     val versions: List<Version>, val audio_tracks: List<Track>, val subtitle_tracks: List<Track>,
-    val next: Card? = null, val report_interval_ms: Long, val seek_step_ms: Long)
+    val next: Card? = null, val trickplay: Trickplay? = null, val report_interval_ms: Long, val seek_step_ms: Long)
 
 @Serializable data class ProgressRequest(val item_id: String, val profile_id: String, val session_id: String?,
     val event: String /* start | progress | stop */, val position_ms: Long?, val duration_ms: Long?)

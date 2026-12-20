@@ -50,6 +50,14 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.startswith("/intern/wunschsuche"):
             return self._json({"treffer": [{"art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "text": "Chemie", "kennung": None, "gewuenscht": False},
                                            {"art": "film", "tmdb": 603, "titel": "Matrix", "jahr": 1999, "poster": None, "text": "", "kennung": M, "gewuenscht": False}]})
+        if self.path.endswith("/info") and self.path.startswith("/intern/trickplay/"):
+            return self._json({"intervall_ms": 10000, "breite": 240, "hoehe": 136, "anzahl": 7})
+        if self.path.startswith("/intern/trickplay/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"TRIC")
         if self.path.startswith("/intern/wunschbild"):
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
@@ -199,6 +207,11 @@ def test_direkte_wiedergabe_und_range(client):
     assert BILDER[-1] == ("p", None, "bytes=0-3"), "Range geht durch, der Schlüssel nicht"
     assert p["intro"] == {"start_ms": 62500, "end_ms": 82500}, "Intro der Folge in Millisekunden"
     assert p["outro"] == {"lead_ms": 45000, "auto_ms": 8000}, "Abspann: Vorlauf und Frist in Millisekunden"
+    t = p["trickplay"]
+    assert (t["interval_ms"], t["width"], t["height"], t["count"]) == (10000, 240, 136, 7)
+    b = client.get(t["url_template"].replace("{n}", "3"))
+    assert b.status_code == 200 and b.content == b"TRIC" and b.headers["content-type"] == "image/jpeg"
+    assert client.get(t["url_template"].replace("{n}", "-1")).status_code == 404
 
 
 def test_hls_playlist_und_segmente(client):

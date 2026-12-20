@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 
 from .jellyfin import Jellyfin, JellyfinError, norm_id
-from .models import (Intro, Outro, Playback, PlaybackRequest, ProgressRequest, ProgressResult,
+from .models import (Intro, Outro, Playback, Trickplay, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
                       version_details, version_labels)
@@ -261,7 +261,18 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
         next=card(nxt) if nxt else None,
         intro=intro_of(extras),
         outro=outro_of(extras),
+        trickplay=_trickplay(jf, iid, sid),
     )
+
+
+def _trickplay(jf: Jellyfin, iid: str, sid: str) -> Trickplay | None:
+    if not hasattr(jf, "trickplay_info"):
+        return None
+    i = jf.trickplay_info(iid, sid)
+    if not i:
+        return None
+    return Trickplay(interval_ms=i["intervall_ms"], width=i["breite"], height=i["hoehe"], count=i["anzahl"],
+                     url_template=f"/api/v1/trickplay/{iid}/{sid}/{{n}}.jpg")
 
 
 def _extras(jf: Jellyfin, item: dict) -> dict:

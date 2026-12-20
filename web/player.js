@@ -9,6 +9,8 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
   const heading = h("h1"), sub = h("p", { class: "muted" });
   const fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
+  const thumbImg = h("img", { alt: "" }), thumbTime = h("span");
+  const thumb = h("div", { class: "thumb", hidden: true }, thumbImg, thumbTime);
   const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, fill, knob));
   const play = button("Pause", () => toggle(), { icon: "pause", bare: true, "data-autofocus": true });
   const nextBtn = button("Nächste Folge", () => info.next && replace(info.next.id), { icon: "next", bare: true });
@@ -23,7 +25,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   nextOverlay.hidden = true;
   const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
-      h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
+      h("footer", {}, h("div", { "data-nav": "x", class: "seekwrap" }, thumb, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
           button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
 
@@ -158,6 +160,19 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     relabel(play, ...(video.paused ? ["Weiter", "play"] : ["Pause", "pause"]));
   }
 
+  // Vorschaubild über der Leiste, solange gespult wird (Zeigen mit der Maus oder Springen mit den Pfeiltasten); at = Position in ms.
+  function preview(at, share) {
+    const t = info?.trickplay;
+    if (!t || !duration()) return;
+    const n = Math.min(t.count - 1, Math.max(0, Math.floor(at / t.interval_ms)));
+    const src = t.url_template.replace("{n}", n);
+    if (thumbImg.getAttribute("src") !== src) thumbImg.src = src;
+    thumb.style.width = `${Math.min(t.width, 240)}px`;
+    thumb.style.left = `clamp(0px, calc(${share}% - ${Math.min(t.width, 240) / 2}px), calc(100% - ${Math.min(t.width, 240)}px))`;
+    thumbTime.textContent = clock(at);
+    thumb.hidden = false;
+  }
+
   function show() {
     screen.classList.add("show");
     clearTimeout(hideTimer);
@@ -173,9 +188,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     const step = info.seek_step_ms * (fast ? 3 : 1);
     target = Math.min(Math.max(0, (target ?? position()) + dir * step), Math.max(0, duration() - 3000));
     draw();
+    preview(target, Math.min(100, (target / duration()) * 100));
     show();
     clearTimeout(seekTimer);
-    seekTimer = setTimeout(() => { video.currentTime = target / 1000; target = null; }, 450); // erst springen, wenn Ruhe ist
+    seekTimer = setTimeout(() => { video.currentTime = target / 1000; target = null; thumb.hidden = true; }, 450); // erst springen, wenn Ruhe ist
   }
 
   // ---- Menüs ---------------------------------------------------------------
@@ -250,6 +266,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   });
   screen.addEventListener("dblclick", (e) => { if (onPicture(e)) fullscreen.toggle(); });
   screen.addEventListener("pointermove", (e) => { if (e.movementX || e.movementY) show(); });
+  seek.addEventListener("pointermove", (e) => {
+    const box = seek.getBoundingClientRect(), share = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+    preview(duration() * share, share * 100);
+  });
+  seek.addEventListener("pointerleave", () => { if (target === null) thumb.hidden = true; });
   seek.addEventListener("click", (e) => {
     if (!e.detail) return toggle(); // Enter auf der Leiste
     const box = seek.getBoundingClientRect();
