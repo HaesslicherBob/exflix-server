@@ -69,6 +69,7 @@ def _streams(a: dict | None) -> list[dict]:
 class Lotse:
     """Gleiche Methoden wie `Jellyfin`; `token` und `base` werden nur für den Abruf gebraucht."""
     hat_merkliste = True
+    hat_weiter_aus = True
 
     def __init__(self, base_url: str, token: str, fetch: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
         self.base, self.token, self._now = base_url.rstrip("/"), token, now
@@ -674,7 +675,7 @@ class Lotse:
     def _daten(self, uid: str | None) -> dict:
         """Nutzerdaten eines Profils, höchstens 5 Sekunden alt (Schreiben macht den Stand sofort ungültig)."""
         if not uid:
-            return {"daten": {}, "favoriten": set(), "merkliste": set(), "serien": {}, "je_serie": {}, "je_staffel": {}}
+            return {"daten": {}, "favoriten": set(), "merkliste": set(), "serien": {}, "je_serie": {}, "je_staffel": {}, "weiter_aus": {}, "weiter_ab": ""}
         hit = self._nd.get(uid)
         if hit and self._now() - hit[0] < 5:
             return hit[1]
@@ -695,7 +696,8 @@ class Lotse:
                 j["beruehrt"] += 1
             if d.get("zuletzt"):
                 j["zuletzt"] = max(j["zuletzt"] or "", d["zuletzt"])
-        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "merkliste": set(roh.get("merkliste") or []), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel}
+        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "merkliste": set(roh.get("merkliste") or []), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel,
+              "weiter_aus": roh.get("weiter_aus") or {}, "weiter_ab": roh.get("weiter_ab") or ""}
         self._nd[uid] = (self._now(), nd)
         return nd
 
@@ -726,13 +728,25 @@ class Lotse:
     def user_data(self, user_id: str, item_id: str) -> dict:
         return self.item(user_id, item_id)["UserData"]
 
+    @staticmethod
+    def _weiter_zeigen(nd: dict, schluessel: str, zuletzt: str | None) -> bool:
+        """Nicht ausgeblendet (oder seither wieder gespielt) und nicht älter als die Frist des Medienlotsen."""
+        zuletzt = zuletzt or ""
+        return zuletzt >= nd["weiter_ab"] and zuletzt > nd["weiter_aus"].get(schluessel, "")
+
+    def weiter_ausblenden(self, user_id: str, item_id: str) -> None:
+        """Nimmt Film oder Serie (bei einer Folge ihre Serie) aus „Weiterschauen“; Fortschritt und Gesehen bleiben."""
+        self.item(user_id, item_id)   # unbekannt oder gesperrt: Fehler
+        self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "weiter_aus": True})
+
     def resume(self, user_id: str, folder: str, limit: int = 30) -> list[dict]:
         """Angefangene Filme und Folgen, zuletzt gesehen zuerst."""
         self.auffrischen()
         nd = self._daten(user_id)
         film = folder == kennung("bibliothek", "Movie")
         gibt = (lambda i: i in self._items and self._items[i]["Type"] == "Movie") if film else (lambda i: i in nd["serien"])
-        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if gibt(i) and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")), reverse=True)[:limit]
+        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if gibt(i) and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")
+                          and self._weiter_zeigen(nd, nd["serien"][i][0] if i in nd["serien"] else i, d["zuletzt"])), reverse=True)[:limit]
         ids = [i for _, i in treffer]
         geladen = {i: self._items[i] for i in ids} if film else self._episoden(ids)
         return self._mit(user_id, [geladen[i] for i in ids if i in geladen])
@@ -746,7 +760,7 @@ class Lotse:
         out = []
         # Nur Serien, in denen etwas gesehen wurde und nichts offen ist; die jüngsten zuerst, bis genug zusammen sind
         kandidaten = sorted(((j["zuletzt"] or "", sid) for sid, j in nd["je_serie"].items()
-                             if sid in self._items and j["beruehrt"] and j["beruehrt"] == j["gesehen"]), reverse=True)
+                             if sid in self._items and j["beruehrt"] and j["beruehrt"] == j["gesehen"] and self._weiter_zeigen(nd, sid, j["zuletzt"])), reverse=True)
         for _, serie in kandidaten:
             folgen = self._serie_folgen(serie)
             beruehrt = [(nd["daten"][e["Id"]].get("zuletzt") or "", e) for e in folgen

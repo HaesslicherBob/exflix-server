@@ -478,3 +478,25 @@ def test_reihen_aus_tmdb_sammlungen():
     assert [x["Name"] for x in lotse.collections("u", minimum=2)["Matrix Filmreihe"]] == ["Alter Film", "Matrix"], "nach Jahr"
     assert lotse.collections("u", minimum=3) == {}
     assert [x["Name"] for x in lotse.similar("u", M)][:1] == ["Alter Film"], "gleiche Reihe zuerst, auch ohne gemeinsames Genre"
+
+
+def test_weiterschauen_ausblenden_und_ablauf(lotse):
+    lotse.nutzer.update({"daten": {M: {"position_ms": 600_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-02"},
+                                   F1: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-03"}}, "favoriten": []})
+    lib_f, lib_s = (f["ItemId"] for f in lotse.folders())
+    shown = lambda: ([x["Id"] for x in lotse.resume(U, lib_f)], [x["Id"] for x in lotse.next_up_all(U, lib_s)])
+    assert shown() == ([M], [F2])
+    # Film ausgeblendet: Fortschritt bleibt, erscheint nicht mehr
+    lotse.weiter_ausblenden(U, M)
+    assert [a for a in lotse.aufrufe if isinstance(a, tuple)][-1] == ("PUT", "/intern/status", {"profil": U, "titel": M, "weiter_aus": True})
+    lotse.nutzer["weiter_aus"] = {M: "2026-12-10", S: "2026-12-10"}
+    lotse._nd.clear()
+    assert shown() == ([], []) and lotse.item(U, M)["UserData"]["PlaybackPositionTicks"] == 600_000 * 10_000
+    # erneut gespielt (zuletzt jünger als die Markierung): wieder da
+    lotse.nutzer["daten"][M]["zuletzt"] = "2026-12-11"
+    lotse._nd.clear()
+    assert shown() == ([M], [])
+    # Frist des Medienlotsen
+    lotse.nutzer["weiter_ab"] = "2026-12-12"
+    lotse._nd.clear()
+    assert shown() == ([], [])

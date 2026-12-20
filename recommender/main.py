@@ -179,13 +179,20 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         iid, uid = item_id(id), user_id(profile_id)
         data = jf.item(uid, iid)
         if data.get("Type") != "Series":
-            return with_versions(detail(data, [], None), data)
-        out = detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid))
+            return with_continue(with_versions(detail(data, [], None), data), data)
+        out = with_continue(detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid)), data)
         if out.play_item_id:
             try:
                 return with_versions(out, jf.item(uid, out.play_item_id))
             except JellyfinError:
                 pass
+        return out
+
+    def with_continue(out: m.Detail, data: dict) -> m.Detail:
+        """Knopf „Aus Weiterschauen entfernen“, wenn der Titel angefangen oder die Serie schon geschaut wurde."""
+        ud = data.get("UserData") or {}
+        if getattr(jf, "hat_weiter_aus", False) and ud.get("LastPlayedDate") and (ud.get("PlaybackPositionTicks") or data.get("Type") != "Movie"):
+            out.continue_label = "Aus Weiterschauen entfernen"
         return out
 
     def with_versions(out: m.Detail, playing: dict) -> m.Detail:
@@ -337,6 +344,16 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         svc.mark(uid, iid, favorite=now.favorite, played=now.played, watchlist=now.watchlist)
         refresh_later(uid)
         return flags(now.favorite, now.played, now.watchlist if getattr(jf, "hat_merkliste", False) else None)
+
+    @v1.delete("/items/{id}/continue", tags=["Titel"],
+               summary="Aus „Weiterschauen“ entfernen, ohne den Titel als gesehen zu markieren (Fortschritt bleibt; erneutes Abspielen holt ihn zurück)")
+    def hide_continue(id: str, profile_id: str) -> m.ContinueHidden:
+        iid, uid = item_id(id), user_id(profile_id)
+        if not getattr(jf, "hat_weiter_aus", False):
+            raise HTTPException(501, "Das Ausblenden gibt es nur mit dem Medienlotsen")
+        jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
+        jf.weiter_ausblenden(uid, iid)
+        return m.ContinueHidden()
 
     @v1.put("/items/{id}/favorite", tags=["Titel"])
     def favorite(id: str, body: m.FlagRequest) -> m.Flags:
