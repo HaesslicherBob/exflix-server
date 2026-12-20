@@ -14,7 +14,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
   const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
   const overlay = h("div");
-  const screen = h("section", { class: "screen player show" }, video, overlay,
+  // Erscheint nur, solange das erkannte Intro läuft; sitzt über der Leiste, damit es auch bei ausgeblendeter Leiste erreichbar bleibt.
+  const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
+  skipBtn.hidden = true;
+  const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x" }, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
@@ -110,6 +113,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     fill.style.width = knob.style.left = `${share}%`;
     now.textContent = clock(at);
     total.textContent = all ? clock(all) : "";
+    skipBtn.hidden = !(info?.intro && started && at >= info.intro.start_ms - 500 && at < info.intro.end_ms - 1500);
     relabel(play, ...(video.paused ? ["Weiter", "play"] : ["Pause", "pause"]));
   }
 

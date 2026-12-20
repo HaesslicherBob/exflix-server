@@ -218,6 +218,11 @@ class SubtitleTrack(Track):
     url: str | None = Field(None, description="WebVTT; leer = wird ins Bild eingebrannt (neue Wiedergabe-Anfrage nötig)")
 
 
+class Intro(BaseModel):
+    start_ms: int
+    end_ms: int
+
+
 class Playback(BaseModel):
     item_id: str
     session_id: str
@@ -231,6 +236,7 @@ class Playback(BaseModel):
     audio_tracks: list[Track]
     subtitle_tracks: list[SubtitleTrack]
     next: Card | None = Field(None, description="Nächste Folge")
+    intro: Intro | None = Field(None, description="Intro der Folge, falls erkannt: dazwischen „Intro überspringen“ anbieten, Sprung auf end_ms")
     report_interval_ms: int = 10_000
     seek_step_ms: int = 10_000
 

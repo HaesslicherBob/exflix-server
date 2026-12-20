@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 
 from .jellyfin import Jellyfin, JellyfinError, norm_id
-from .models import (Playback, PlaybackRequest, ProgressRequest, ProgressResult,
+from .models import (Intro, Playback, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
                       version_details, version_labels)
@@ -209,7 +209,18 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
             url=f"/api/v1/subtitles/{iid}/{sid}/{s['Index']}.vtt" if s.get("IsTextSubtitleStream") else None,
         ) for s in streams if s["Type"] == "Subtitle"],
         next=card(nxt) if nxt else None,
+        intro=intro_of(jf, item),
     )
+
+
+def intro_of(jf: Jellyfin, item: dict) -> Intro | None:
+    """Nur mit dem Medienlotsen und nur bei Folgen."""
+    if item.get("Type") != "Episode" or not hasattr(jf, "intro"):
+        return None
+    zeiten = jf.intro(norm_id(item["Id"]))
+    if not zeiten or zeiten.get("von") is None or zeiten.get("bis") is None or zeiten["bis"] <= zeiten["von"]:
+        return None
+    return Intro(start_ms=int(zeiten["von"] * 1000), end_ms=int(zeiten["bis"] * 1000))
 
 
 def save_progress(jf: Jellyfin, req: ProgressRequest) -> ProgressResult:
