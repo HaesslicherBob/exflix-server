@@ -162,6 +162,7 @@ def test_direkte_wiedergabe_und_range(client):
     v = client.get(p["url"], headers={"Range": "bytes=0-3"})
     assert v.status_code == 206 and v.content == b"MKV!" and v.headers["content-range"] == "bytes 0-3/100"
     assert BILDER[-1] == ("p", None, "bytes=0-3"), "Range geht durch, der Schlüssel nicht"
+    assert p["intro"] == {"start_ms": 62500, "end_ms": 82500}, "Intro der Folge in Millisekunden"
 
 
 def test_hls_playlist_und_segmente(client):
