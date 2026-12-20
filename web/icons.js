@@ -10,6 +10,7 @@ const PATHS = {
   play: '<path fill="currentColor" d="M7 4.5v15l12.5-7.5z"/>',
   pause: '<path fill="currentColor" stroke="none" d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/>',
   next: '<path fill="currentColor" d="M5 5v14l10.5-7z"/><path d="M19 5v14"/>',
+  download: '<path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>',
   restart: '<path d="M4.5 4v5h5"/><path d="M5 9a8 8 0 1 1-1 4.5"/>',
   forward: '<path d="M19.5 3v5h-5"/><path d="M19 8a8.3 8.3 0 1 0 1.3 4.5"/><text x="12" y="15.6">10</text>',
   rewind: '<path d="M4.5 3v5h5"/><path d="M5 8a8.3 8.3 0 1 1-1.3 4.5"/><text x="12" y="15.6">10</text>',

@@ -232,7 +232,7 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
-    toggle(d, "favorite"), toggle(d, "played"));
+    d.play_item_id && downloadButton(d.play_item_id, fresh), toggle(d, "favorite"), toggle(d, "played"));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -294,6 +294,32 @@ function versionPicker(list, chosen, onPick) {
 }
 
 const flagIcon = (d, flag) => ({ favorite: "heart", played: "check" })[flag] + (d[flag] ? "Full" : "");
+// Download neben „Abspielen“: lädt die Datei auf den Server (Medienlotse); Status kommt fertig formuliert vom Server.
+function downloadButton(itemId, fresh) {
+  let state = null, timer = null;
+  const b = button("Herunterladen", async () => {
+    try {
+      if (!state) await api.download(itemId);
+      else if (state.status === "fehler") await api.downloadControl(state.id, "weiter");
+      else if (state.status === "wartet" || state.status === "lädt") await api.downloadControl(state.id, "pause");
+      else if (state.status === "pausiert") await api.downloadControl(state.id, "weiter");
+      await refresh();
+    } catch (e) { toast(e.message); }
+  }, { icon: "download", "data-key": "download" });
+  const refresh = async () => {
+    clearTimeout(timer);
+    if (!b.isConnected && state) return;
+    try {
+      state = (await api.downloads()).items.find((x) => x.item_id === itemId) || null;
+      relabel(b, state ? state.text : "Herunterladen", "download");
+      b.disabled = state?.status === "fertig";
+      if (state && ["wartet", "lädt"].includes(state.status) && fresh()) timer = setTimeout(refresh, 3000);
+    } catch { b.hidden = true; }   // Backend ohne Downloads (501): Knopf weglassen
+  };
+  refresh();
+  return b;
+}
+
 function toggle(d, flag) {
   const b = button(d[flag + "_label"], async () => {
     try {

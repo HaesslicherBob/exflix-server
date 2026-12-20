@@ -35,6 +35,9 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/library/{kind}/options` | `profile_id`, `library_id` | `LibraryOptions` |
 | GET `/library/{kind}/options/{filter}` | `profile_id`, `q`, `library_id` | `Option[]` |
 | GET `/favorites` | `profile_id` | `RowList` |
+| GET `/downloads` | | `DownloadList` (nur Medienlotse; sonst 501) |
+| POST `/items/{id}/download` | | `DownloadStarted`: Film oder Folge auf den Server laden |
+| POST `/downloads/{id}/{action}` | `action` = pause, weiter, sofort, entfernen | `{"ok": true}` |
 | POST `/playback` | `PlaybackRequest` | `Playback` |
 | POST `/progress` | `ProgressRequest` | `ProgressResult` |
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |

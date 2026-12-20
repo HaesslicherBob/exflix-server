@@ -51,6 +51,12 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"BILD!")
         if self.path.endswith("/stand"):
             return self._json({"stand": "s1"})
+        if self.path == "/intern/downloads":
+            return self._json({"bereit": True, "im_fenster": True, "aktuell": 7, "liste": [
+                {"id": 7, "kennung": M, "name": "Matrix", "staffel": None, "folge": None, "status": "lädt", "geladen": 420, "gesamt": 1000,
+                 "fehler": None, "sofort": False, "tempo": 5},
+                {"id": 8, "kennung": F1, "name": "Teil 1", "staffel": 1, "folge": 1, "status": "wartet", "geladen": 0, "gesamt": None,
+                 "fehler": "wartet auf freie Verbindung", "sofort": False, "tempo": 0}]})
         if self.path.startswith("/intern/profile"):
             return self._json([{"id": U, "name": "Markus"}])
         if self.path.startswith("/intern/nutzerdaten"):
@@ -86,6 +92,11 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path == "/intern/downloads":
+            Medienlotse.schreib.append((self.path, body))
+            if body["kennung"] == "0" * 32:
+                return self._json({"detail": "Bitte zuerst in den Einstellungen einen Download-Ordner festlegen."}, 400)
+            return self._json({"anzahl": 1})
         Medienlotse.schreib.append((self.path, body))
         self._json({})
 
@@ -177,3 +188,17 @@ def test_gesehen_markieren_geht_zum_medienlotsen(client):
     r = client.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True})
     assert r.status_code == 200
     assert (f"/intern/status", {"profil": U, "titel": M, "favorit": True}) in Medienlotse.schreib
+
+
+def test_downloads(client):
+    d = client.get("/api/v1/downloads").json()
+    assert d["ready"] is True
+    assert [(x["id"], x["item_id"], x["status"], x["progress"], x["text"]) for x in d["items"]] == [
+        (7, M, "lädt", 0.42, "Lädt 42 %"), (8, F1, "wartet", None, "Wartet (wartet auf freie Verbindung)")]
+    assert client.post(f"/api/v1/items/{M}/download").json() == {"count": 1}
+    assert (("/intern/downloads", {"kennung": M, "sofort": False})) in Medienlotse.schreib
+    r = client.post("/api/v1/items/" + "0" * 32 + "/download")
+    assert r.status_code == 400 and "Download-Ordner" in r.json()["detail"]
+    assert client.post("/api/v1/downloads/7/pause").json() == {"ok": True}
+    assert ("/intern/downloads/7/pause", {}) in Medienlotse.schreib
+    assert client.post("/api/v1/downloads/7/loeschen").status_code == 422

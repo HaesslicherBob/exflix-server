@@ -97,6 +97,17 @@ class Lotse:
             raw = r.read()
         return json.loads(raw) if raw.strip() else None
 
+    # ---- Downloads (Medienlotse: /intern/downloads) --------------------------
+
+    def downloads(self) -> dict:
+        return self._fetch("/intern/downloads")
+
+    def download_neu(self, item_id: str, sofort: bool = False) -> int:
+        return int(self._fetch("/intern/downloads", "POST", {"kennung": item_id, "sofort": sofort})["anzahl"])
+
+    def download_steuern(self, download_id: int, was: str) -> None:
+        self._fetch(f"/intern/downloads/{int(download_id)}/{was}", "POST", {})
+
     def auffrischen(self, erzwingen: bool = False, alter: float = PRUEFEN) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""
         with self._lock:
