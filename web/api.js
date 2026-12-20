@@ -35,6 +35,10 @@ export const api = {
   browse: (kind, genre) => after(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
   favorites: () => call(`/favorites?${pid()}`),
   watchlist: () => call(`/watchlist?${pid()}`),
+  wishes: () => call(`/wishes?${pid()}`),
+  wishSearch: (q) => call(`/wishes/search?q=${encodeURIComponent(q)}&${pid()}`),
+  wishAdd: (body) => post("/wishes", { profile_id: session.profile.id, ...body }),
+  wishRemove: (id) => call(`/wishes/${id}?${pid()}`, { method: "DELETE" }),
   options: (kind, library) => call(`/library/${kind}/options?${pid()}${library ? "&library_id=" + library : ""}`),
   findOptions: (kind, filter, q, library) =>
     call(`/library/${kind}/options/${filter}?${pid()}&q=${encodeURIComponent(q)}${library ? "&library_id=" + library : ""}`),

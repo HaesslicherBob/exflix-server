@@ -291,6 +291,19 @@ class Lotse:
         return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "HasPin": bool(p.get("pin")),
                  "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
 
+    def wuensche(self, user_id: str) -> list[dict]:
+        return self._fetch(f"/intern/wuensche?profil={user_id}")["wuensche"]
+
+    def wunsch_neu(self, user_id: str, art: str, tmdb: int, titel: str, jahr: int | None, poster: str | None) -> list[dict]:
+        return self._fetch("/intern/wuensche", "POST", {"profil": user_id, "art": art, "tmdb": tmdb, "titel": titel, "jahr": jahr, "poster": poster})["wuensche"]
+
+    def wunsch_weg(self, user_id: str, wunsch: int) -> list[dict]:
+        return self._fetch(f"/intern/wuensche/{int(wunsch)}?profil={user_id}", "DELETE")["wuensche"]
+
+    def wunschsuche(self, user_id: str, text: str) -> list[dict]:
+        from urllib.parse import quote
+        return self._fetch(f"/intern/wunschsuche?profil={user_id}&q={quote(text)}")["treffer"]
+
     def zeit_status(self, user_id: str) -> dict:
         """Tageslimit und Schlafenszeit des Profils (`rest_s` None = keine Grenze)."""
         return self._fetch(f"/intern/profil/{user_id}/zeit")

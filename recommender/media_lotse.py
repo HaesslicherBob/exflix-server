@@ -51,6 +51,18 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         return Response(up.content, media_type=up.headers.get("content-type", "image/jpeg"),
                         headers={"cache-control": f"public, max-age={31536000 if tag else 86400}"})
 
+    @router.get("/wishes/image", summary="Plakat eines Wunschtitels")
+    async def wish_image(path: str, w: int = 342) -> Response:
+        if not re.fullmatch(r"/[A-Za-z0-9_-]{5,60}\.jpg", path):
+            raise HTTPException(400, "Ungültiger Bildpfad")
+        try:
+            up = await client.get("/intern/wunschbild", params={"pfad": path, "w": 185 if w <= 230 else 342 if w <= 420 else 500}, headers=schluessel)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        if up.status_code != 200:
+            raise HTTPException(404 if up.status_code in (400, 404) else 502, "Kein Bild")
+        return Response(up.content, media_type="image/jpeg", headers={"cache-control": "public, max-age=2592000"})
+
     @router.get("/avatar/{id}", summary="Profilbild")
     async def avatar(id: str, tag: str | None = None) -> Response:
         try:

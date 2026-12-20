@@ -83,6 +83,50 @@ class Browse(Home):
     message: str | None = None
 
 
+class Wish(BaseModel):
+    id: int
+    kind: Literal["movie", "series"]
+    tmdb_id: int
+    title: str
+    year: int | None = None
+    image: str | None = Field(None, description="Plakat; wie andere Bildpfade `&w=` anhängen")
+    status: Literal["verfuegbar", "offen", "erledigt", "abgelehnt"]
+    status_text: str
+    note: str = ""
+    item_id: str | None = Field(None, description="Liegt der Titel schon in der Bibliothek: seine Kennung zum Öffnen")
+
+
+class WishList(BaseModel):
+    items: list[Wish]
+    message: str | None = None
+
+
+class WishHit(BaseModel):
+    kind: Literal["movie", "series"]
+    tmdb_id: int
+    title: str
+    year: int | None = None
+    image: str | None = None
+    overview: str | None = None
+    item_id: str | None = Field(None, description="Schon in der Bibliothek: öffnen statt wünschen")
+    wished: bool = False
+    image_path: str | None = Field(None, description="Wird beim Wünschen unverändert zurückgegeben")
+
+
+class WishSearch(BaseModel):
+    items: list[WishHit]
+    message: str | None = None
+
+
+class WishRequest(BaseModel):
+    profile_id: str
+    kind: Literal["movie", "series"]
+    tmdb_id: int
+    title: str = Field(max_length=200)
+    year: int | None = None
+    image_path: str | None = Field(None, max_length=80)
+
+
 class RowList(BaseModel):
     rows: list[Row]
     message: str | None = Field(None, description="Hinweis, falls es keine Zeilen gibt")

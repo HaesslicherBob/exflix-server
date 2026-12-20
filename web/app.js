@@ -3,6 +3,7 @@ import { focus, focusFirst, setBack, setRoot } from "./nav.js";
 import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
 import { trailerButton } from "./trailer.js";
+import { wishScreen } from "./wishes.js";
 import { backButton, button, card, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
@@ -62,6 +63,7 @@ async function render() {
     if (page === "person" && id) return await showPerson(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
     if (page === "suche") return showSearch();
+    if (page === "wuensche") return await showWishes();
     if (page === "favoriten") return await showFavorites(fresh);
     if (page === "merkliste") return await showFavorites(fresh, "watchlist", "Merkliste");
     const kind = KINDS[page];
@@ -114,7 +116,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
@@ -221,6 +223,14 @@ function buildStart(slot, data) {
   return el;
 }
 const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played, c.badge])]));
+
+// ---- Wunschliste ------------------------------------------------------------
+async function showWishes() {
+  const { el, load } = wishScreen(navBar, open);
+  await load();
+  mount("wishes", el);
+  refocus();
+}
 
 // ---- Favoriten --------------------------------------------------------------
 async function showFavorites(fresh, name = "favorites", heading = "Favoriten") {
@@ -419,7 +429,7 @@ const ZOOMS = [.25, .33, .5, .67, .75, .8, .9, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 function applyZoom() {
   const ratio = window.outerWidth / window.innerWidth;
   document.documentElement.style.setProperty("--zoom", ZOOMS.find((z) => Math.abs(ratio / z - 1) < .015) || 1);
-  document.documentElement.classList.toggle("tight", window.innerWidth / parseFloat(getComputedStyle(document.documentElement).fontSize) < 90);
+  document.documentElement.classList.toggle("tight", window.innerWidth / parseFloat(getComputedStyle(document.documentElement).fontSize) < 100);
 }
 window.addEventListener("resize", applyZoom);
 applyZoom();
