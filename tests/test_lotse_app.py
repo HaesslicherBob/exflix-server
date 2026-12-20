@@ -365,6 +365,13 @@ def test_wunschliste(client):
     assert client.get("/api/v1/wishes/image", params={"path": "/../x"}).status_code == 400
 
 
+def test_aus_weiterschauen_entfernen(client):
+    Medienlotse.schreib.clear()
+    r = client.delete(f"/api/v1/items/{M}/continue", params={"profile_id": U})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert ("/intern/status", {"profil": U, "titel": M, "weiter_aus": True}) in Medienlotse.schreib
+    assert client.delete(f"/api/v1/items/{'9' * 32}/continue", params={"profile_id": U}).status_code == 404
+
 def test_live_tv(client):
     q = {"profile_id": U}
     d = client.get("/api/v1/live", params=q).json()

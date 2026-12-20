@@ -69,14 +69,27 @@ export const fullscreen = {
 };
 document.addEventListener("fullscreenchange", () => document.querySelectorAll(".btn.full").forEach((b) => b.repaint()));
 
-export function card(c, { onclick, onfocus, long = false } = {}) {
+// Zweitaktion einer Karte: Rechtsklick, langes Drücken oder Entf-Taste.
+function onMenu(el, onmenu) {
+  let timer, fired = false;
+  const fire = () => { fired = true; onmenu(el); };
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fire(); });
+  el.addEventListener("pointerdown", () => { fired = false; timer = setTimeout(fire, 600); });
+  for (const t of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(t, () => clearTimeout(timer));
+  el.addEventListener("click", (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+  el.addEventListener("keydown", (e) => { if (e.key === "Delete") { e.preventDefault(); fire(); } });
+}
+
+export function card(c, { onclick, onfocus, onmenu, long = false } = {}) {
   const pic = picture(c.images.card, 400, c.title);
   if (c.progress) pic.append(h("span", { class: "bar" }, h("i", { style: { width: `${c.progress * 100}%` } })));
   const badge = c.badge || (c.played && c.progress == null && "Gesehen");
   if (badge) pic.append(h("span", { class: "seen" }, badge));
   const sub = long ? c.overview || "" : c.subtitle || c.progress_text;
-  return h("button", { type: "button", class: "card", "data-key": c.id, onclick, onfocus }, pic,
+  const el = h("button", { type: "button", class: "card", "data-key": c.id, onclick, onfocus }, pic,
     h("span", { class: "name" }, c.title), sub != null && h("span", { class: "sub" }, sub));
+  if (onmenu) onMenu(el, onmenu);
+  return el;
 }
 
 export function poster(c, onclick) {

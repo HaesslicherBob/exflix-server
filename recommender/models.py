@@ -169,6 +169,10 @@ class FlagRequest(BaseModel):
     on: bool
 
 
+class ContinueHidden(BaseModel):
+    ok: bool = True
+
+
 class Download(BaseModel):
     id: int
     item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
@@ -239,6 +243,7 @@ class Detail(Card):
     favorite_label: str = ""
     played_label: str = ""
     watchlist_label: str = Field("", description="Beschriftung des Merklisten-Knopfs; leer = Knopf ausblenden")
+    continue_label: str = Field("", description="Beschriftung von „Aus Weiterschauen entfernen“; leer = Knopf ausblenden (Titel steht nicht dort oder Unterbau kennt es nicht)")
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
     available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")

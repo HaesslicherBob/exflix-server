@@ -182,6 +182,19 @@ async function showStart(kind, genre, fresh) {
   chip ? focus(chip, true) : refocus();
 }
 
+// Karte aus „Weiterschauen“ nehmen (Rechtsklick, langes Drücken, Entf): kein „gesehen“, der Fortschritt bleibt.
+async function hideFromContinue(el) {
+  const next = el.nextElementSibling || el.previousElementSibling;
+  try {
+    await api.hideContinue(el.dataset.key);
+  } catch (e) { return toast(e.message); }
+  const track = el.parentElement;
+  el.remove();
+  if (!track.children.length) track.closest("section")?.remove();
+  else if (next) focus(next, true);
+  toast("Aus Weiterschauen entfernt");
+}
+
 function chips(slot, data) {
   const pick = (genre) => go(PATHS[slot] + (genre ? "?genre=" + encodeURIComponent(genre) : ""), true);
   const all = PATHS[slot] + "/alle" + (data.genre ? "?genre=" + encodeURIComponent(data.genre) : "");
@@ -207,7 +220,7 @@ function buildStart(slot, data) {
   const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
   const fill = (d) => {
     rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message ? [h("h2", { class: "note" }, d.message)] : []), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
-      card(c, { onclick: () => open(c), onfocus: () => follow(c) })))), h("div", { class: "end" }));
+      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : null })))), h("div", { class: "end" }));
   };
   setHero(data.hero);
   fill(data);
@@ -281,7 +294,8 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
-    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"));
+    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"),
+    d.continue_label && hideButton(d));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -382,6 +396,20 @@ function downloadButton(itemId, fresh) {
     } catch { b.hidden = true; }   // Backend ohne Downloads (501): Knopf weglassen
   };
   refresh();
+  return b;
+}
+
+function hideButton(d) {
+  const b = button(d.continue_label, async () => {
+    try {
+      await api.hideContinue(d.id);
+      d.continue_label = "";
+      b.hidden = true;
+      toast("Aus Weiterschauen entfernt");
+      const sibling = b.parentElement.querySelector("button:not([hidden])");
+      if (sibling) focus(sibling, true);
+    } catch (e) { toast(e.message); }
+  }, { icon: "close", "data-key": "hide-continue" });
   return b;
 }
 
