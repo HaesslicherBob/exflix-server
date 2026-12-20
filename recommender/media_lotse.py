@@ -52,8 +52,15 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
                         headers={"cache-control": f"public, max-age={31536000 if tag else 86400}"})
 
     @router.get("/avatar/{id}", summary="Profilbild")
-    async def avatar(id: str) -> Response:
-        raise HTTPException(404, "Kein Profilbild")
+    async def avatar(id: str, tag: str | None = None) -> Response:
+        try:
+            up = await client.get(f"/intern/profil/{item_id(id)}/bild", headers=schluessel)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        if up.status_code != 200:
+            raise HTTPException(404 if up.status_code == 404 else 502, "Kein Profilbild")
+        return Response(up.content, media_type=up.headers.get("content-type", "image/png"),
+                        headers={"cache-control": f"public, max-age={31536000 if tag else 300}"})
 
     async def durchreichen(request: Request, pfad: str, mit_schluessel: bool, **kopf: str) -> Response:
         send = {k: v for k, v in kopf.items() if v}
