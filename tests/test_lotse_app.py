@@ -16,6 +16,7 @@ from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1
 
 U = "0f" * 16
 BILDER = []
+ZEIT = {"rest_s": None, "text": None}
 
 
 class Medienlotse(BaseHTTPRequestHandler):
@@ -42,6 +43,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
+        if self.path.endswith("/zeit"):
+            return self._json(ZEIT)
         if self.path.startswith("/intern/profil/"):
             BILDER.append(self.path)
             if self.path != f"/intern/profil/{U}/bild":
@@ -103,6 +106,9 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path.endswith("/sehzeit"):
+            Medienlotse.schreib.append((self.path, body))
+            return self._json(ZEIT)
         if self.path == f"/intern/profil/{'2' * 32}/pin":
             return self._json({"ok": body["pin"] == "1234", "warten": 30 if body["pin"] == "gesperrt" else 0})
         if self.path == "/intern/downloads":
@@ -272,3 +278,23 @@ def test_wiedergabe_nimmt_voreinstellung_des_profils(client, monkeypatch):
     assert spuren({"audio": "", "mode": "aus", "subtitle": "de"}) == ([1], [])
     assert spuren({"audio": "en", "mode": "immer", "subtitle": "de"}) == ([2], [3])
     assert spuren({"audio": "en", "mode": "immer", "subtitle": "de"}, subtitle_index=-1) == ([1], []), "ausdrückliche Wahl des Geräts gilt"
+
+
+def test_sehzeit_sperrt_start_und_meldet_rest(client):
+    Medienlotse.schreib.clear()
+    ZEIT.update(rest_s=0, text="Die Fernsehzeit für heute ist aufgebraucht.")
+    try:
+        r = client.post("/api/v1/playback", json={"item_id": M, "profile_id": U})
+        assert r.status_code == 409 and r.json()["detail"] == "Die Fernsehzeit für heute ist aufgebraucht."
+        ZEIT.update(rest_s=240, text=None)
+        assert client.post("/api/v1/playback", json={"item_id": M, "profile_id": U}).status_code == 200
+        kopf = {"item_id": M, "profile_id": U, "session_id": "sitzung-1"}
+        a = client.post("/api/v1/progress", json={**kopf, "event": "start"}).json()
+        assert a["time_left_s"] == 240
+        b = client.post("/api/v1/progress", json={**kopf, "event": "progress", "position_ms": 60_000}).json()
+        assert b["time_left_s"] == 240
+        assert any(p.endswith("/sehzeit") for p, _ in Medienlotse.schreib), "Zeit wird gemeldet"
+        ZEIT.update(rest_s=None)
+        assert client.post("/api/v1/progress", json={**kopf, "event": "stop", "position_ms": 70_000}).json()["time_left_s"] is None
+    finally:
+        ZEIT.update(rest_s=None, text=None)

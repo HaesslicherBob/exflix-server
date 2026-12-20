@@ -317,13 +317,13 @@ def report(client, event, ms, duration=3_600_000):
 
 
 def test_progress(client):
-    assert report(client, "start", 0) == {"saved": False, "played": False}
+    assert report(client, "start", 0) == {"saved": False, "played": False, "time_left_s": None, "time_message": None}
     assert report(client, "progress", 5_000)["saved"] is False  # alte Position bleibt
     assert Fake.writes == []
     assert report(client, "stop", 20_000)["saved"] is False  # kurz hineingeschaut: alte Position bleibt
     assert report(client, "stop", None)["saved"] is False  # vor dem ersten Bild abgebrochen
     assert Fake.writes == []
-    assert report(client, "stop", 45_000) == {"saved": True, "played": False}  # unter 5 %, zählt trotzdem
+    assert report(client, "stop", 45_000) == {"saved": True, "played": False, "time_left_s": None, "time_message": None}  # unter 5 %, zählt trotzdem
     assert Fake.writes[-1][1]["PlaybackPositionTicks"] == 450_000_000
     report(client, "progress", 1_200_000)
     path, body = Fake.writes[-1]
@@ -334,7 +334,7 @@ def test_progress(client):
 
 def test_progress_without_known_runtime(client):
     Fake.runtime = None
-    assert report(client, "stop", 60_000, None) == {"saved": True, "played": False}
+    assert report(client, "stop", 60_000, None) == {"saved": True, "played": False, "time_left_s": None, "time_message": None}
 
 
 def test_old_app_contract(client):

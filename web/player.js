@@ -106,7 +106,23 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   function report(event, last = false) {
     api.progress({ item_id: info.item_id, session_id: info.session_id, event,
-      position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last).catch(() => {});
+      position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last)
+      .then((r) => { if (!last && info) watchTime(r); }).catch(() => {});
+  }
+
+  // Tageslimit und Schlafenszeit (Medienlotse): Hinweis bei 5 und 1 Minute, bei 0 endet die Wiedergabe.
+  let warned = 0;
+  function watchTime(r) {
+    const left = r?.time_left_s;
+    if (left == null) return;
+    if (left <= 0) {
+      finish();
+      overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Schluss für heute"),
+        h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, r.time_message || "Die Fernsehzeit ist aufgebraucht."),
+        h("div", { class: "buttons", "data-nav": "x" }, backButton(leave))));
+      focusFirst();
+    } else if (left <= 60 && warned < 2) { warned = 2; toast("Noch eine Minute Fernsehzeit"); }
+    else if (left <= 300 && warned < 1) { warned = 1; toast(`Noch ${Math.ceil(left / 60)} Minuten Fernsehzeit`); }
   }
 
   // ---- Anzeige -------------------------------------------------------------

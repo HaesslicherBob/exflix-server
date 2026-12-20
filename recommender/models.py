@@ -284,6 +284,8 @@ class ProgressRequest(BaseModel):
 class ProgressResult(BaseModel):
     saved: bool
     played: bool = False
+    time_left_s: int | None = Field(None, description="Verbleibende Sehzeit des Profils (Tageslimit/Schlafenszeit); leer = keine Grenze. Bei 0: Wiedergabe beenden und `time_message` zeigen")
+    time_message: str | None = None
 
 
 class Status(BaseModel):
