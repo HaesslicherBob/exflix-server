@@ -27,9 +27,41 @@ export const progress = (p, now) => (p ? Math.max(0, Math.min(100, ((now - p.sta
 const day = (sec) => new Date(sec * 1000).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
 const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
 
+// Bild laden und als data:-Adresse liefern (die Seite darf nur eigene Bilder und data: zeigen); `age`: Alter in Sekunden, falls der Server es nennt.
+async function fetchImage(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const blob = await r.blob();
+    const data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
+    return { data, age: Number(r.headers.get("x-alter") || 0) };
+  } catch { return null; }
+}
+export const ageText = (age) => (age < 90 ? "" : age < 3600 ? `Standbild von vor ${Math.round(age / 60)} Min.` : `Standbild von vor ${minutes(Math.round(age / 60))}`);
+
 export function liveScreen(navBar, openChannel) {
   const chips = h("div", { class: "chips", "data-nav": "x" }), list = h("div", { class: "channels", "data-nav": "y" });
   const epgBox = h("div", { class: "epg", "data-nav": "y" }), detail = h("div", { class: "epgdetail" });
+  const shotImg = h("img", { alt: "" }), shotNote = h("span", { class: "shotnote" }), shot = h("div", { class: "shot", hidden: true }, shotImg, shotNote);
+  const previews = new Map();   // Sender -> { zeit, bild } (bild: { data, age } oder null)
+  let shotToken = 0;
+  // Vorschau: Standbild (nur aus einem Strom, der ohnehin läuft, oder das zuletzt gesicherte), sonst Sendungsbild, sonst Senderlogo.
+  const showShot = async (c, p) => {
+    if (!c) { shot.hidden = true; return; }
+    const token = ++shotToken;
+    let hit = previews.get(c.id);
+    if (!hit || Date.now() - hit.zeit > 20_000) {
+      hit = { zeit: Date.now(), bild: await fetchImage(api.livePreviewUrl(c.id)) };
+      previews.set(c.id, hit);
+      if (token !== shotToken) return;
+    }
+    let img = hit.bild, note = img ? ageText(img.age) : "", contain = false;
+    if (!img && p?.has_image) { img = await fetchImage(api.liveProgrammeImageUrl(c.id, p.start)); if (token !== shotToken) return; }
+    if (!img && c.logo) { img = { data: c.logo }; contain = true; }
+    shot.hidden = !img;
+    shot.classList.toggle("logo", contain);
+    if (img) { shotImg.src = img.data; shotNote.textContent = note; }
+  };
   const note = h("p", { class: "muted", style: { padding: "0 var(--safe-x)" } });
   const rows = new Map(), epgCache = new Map();   // Sender-Kennung -> Zeile bzw. { zeit, programm }
   let timer, selected = "", epgTimer, ticker, refreshing = false;
@@ -58,6 +90,7 @@ export function liveScreen(navBar, openChannel) {
   };
 
   const showDetail = (p, c) => {
+    showShot(c, p);
     detail.replaceChildren(
       h("p", { class: "muted" }, c ? `${c.number ? c.number + "  " : ""}${c.name}` : ""),
       h("h2", {}, p?.title ?? "Keine Programmdaten"),
@@ -123,7 +156,7 @@ export function liveScreen(navBar, openChannel) {
   const input = h("input", { type: "search", placeholder: "Sender suchen", "aria-label": "Sender suchen", autocomplete: "off", "data-key": "q", value: state.query,
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { state.query = e.target.value; draw(); }, 250); } });
   const el = h("section", { class: "screen scroll live favorites" }, navBar("live"), h("div", { class: "head" }, h("h1", {}, "Live-TV")),
-    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, detail));
+    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, h("div", { class: "liveside" }, shot, detail)));
   // Rechts springt von der Senderliste ins Programm, links zurück.
   el.onKey = (e) => {
     const inList = list.contains(document.activeElement), inEpg = epgBox.contains(document.activeElement);

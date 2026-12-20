@@ -149,7 +149,7 @@ class Lotse:
         """Programm eines Senders (Unix-Zeit) aus dem Medienlotsen."""
         q = "&".join(f"{k}={float(v)}" for k, v in (("von", von), ("bis", bis)) if v is not None)
         roh = self._fetch(f"/intern/kanaele/{int(kanal)}/epg" + (f"?{q}" if q else ""))
-        return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None}
+        return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None, "has_image": bool(x.get("bild"))}
                                                          for x in roh.get("sendungen") or []]}
 
     def live_streams(self, kanal: str) -> dict:
