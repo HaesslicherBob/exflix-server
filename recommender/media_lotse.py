@@ -9,10 +9,11 @@ import asyncio
 import logging
 import re
 import time
+import urllib.error
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
 from .lotse import Lotse
@@ -198,6 +199,35 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             return lotse.live_epg(kanal, von, bis)
         except Exception:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+
+    def live_sender(kanal: str, profile_id: str) -> None:
+        live_profil(profile_id)
+        if not any(c["id"] == kanal for c in live_liste()["channels"]):
+            raise HTTPException(404, "Sender nicht gefunden")
+
+    @router.get("/live/{kanal}/streams", summary="Live-TV: alternative Streams eines Senders")
+    def live_streams(kanal: str, profile_id: str) -> dict:
+        live_sender(kanal, profile_id)
+        try:
+            return lotse.live_streams(kanal)
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+
+    @router.post("/live/{kanal}/streams", summary="Live-TV: Stream wechseln (gilt für alle, die den Sender gerade sehen)")
+    def live_stream_waehlen(kanal: str, body: dict = Body(...)) -> dict:
+        live_sender(kanal, str(body.get("profile_id") or ""))
+        stream = str(body.get("stream") or "")
+        if not stream.isdigit():
+            raise HTTPException(400, "Stream fehlt")
+        try:
+            lotse.live_stream_waehlen(kanal, stream)
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 409):
+                raise HTTPException(e.code, "Stream gehört nicht zu diesem Sender" if e.code == 404 else "Der Sender läuft gerade nicht") from None
+            raise HTTPException(502, "Medienlotse meldet einen Fehler") from None
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        return {"ok": True}
 
     @router.api_route("/live/{kanal}/stream", methods=["GET", "HEAD"], summary="Live-TV: Strom eines Senders (MPEG-TS)")
     async def live_stream(request: Request, kanal: str, profile_id: str) -> Response:

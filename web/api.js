@@ -37,6 +37,8 @@ export const api = {
   watchlist: () => call(`/watchlist?${pid()}`),
   live: () => call(`/live?${pid()}`),
   liveEpg: (id) => call(`/live/${encodeURIComponent(id)}/epg?${pid()}`),
+  liveStreams: (id) => call(`/live/${encodeURIComponent(id)}/streams?${pid()}`),
+  liveSelect: (id, stream) => post(`/live/${encodeURIComponent(id)}/streams`, { profile_id: session.profile.id, stream }),
   liveUrl: (id) => `/api/v1/live/${encodeURIComponent(id)}/stream?${pid()}`,
   wishes: () => call(`/wishes?${pid()}`),
   wishSearch: (q) => call(`/wishes/search?q=${encodeURIComponent(q)}&${pid()}`),

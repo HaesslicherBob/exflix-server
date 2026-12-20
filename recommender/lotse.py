@@ -152,6 +152,17 @@ class Lotse:
         return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None}
                                                          for x in roh.get("sendungen") or []]}
 
+    def live_streams(self, kanal: str) -> dict:
+        """Alternative Streams eines Senders; `current` ist nur gesetzt, solange der Sender läuft."""
+        roh = self._fetch(f"/intern/kanaele/{int(kanal)}/streams")
+        cur = roh.get("aktuell")
+        return {"current": None if cur is None else str(cur),
+                "streams": [{"id": str(x["id"]), "label": " · ".join(t for t in (x.get("quelle"), x.get("name")) if t) or f"Stream {i}",
+                             "disturbed": bool(x.get("gestoert"))} for i, x in enumerate(roh.get("streams") or [], 1)]}
+
+    def live_stream_waehlen(self, kanal: str, stream: str) -> None:
+        self._fetch(f"/intern/kanaele/{int(kanal)}/wechseln", "POST", {"stream": int(stream)})
+
     def auffrischen(self, erzwingen: bool = False, alter: float = PRUEFEN) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""
         with self._lock:

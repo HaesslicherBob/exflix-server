@@ -70,6 +70,9 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json({"jetzt": 150.0, "sendungen": [
                 {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "Nachrichten", "bild": None},
                 {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}]})
+        if self.path == "/intern/kanaele/3/streams":
+            return self._json({"aktuell": 11, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
+                                                          {"id": 11, "quelle": "2 Stream", "name": "", "gestoert": False}]})
         if self.path.startswith("/intern/wuensche"):
             return self._json({"wuensche": WUENSCHE})
         if self.path.startswith("/intern/wunschsuche"):
@@ -160,6 +163,9 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json(ZEIT)
         if self.path == f"/intern/profil/{'2' * 32}/pin":
             return self._json({"ok": body["pin"] == "1234", "warten": 30 if body["pin"] == "gesperrt" else 0})
+        if self.path == "/intern/kanaele/3/wechseln":
+            Medienlotse.schreib.append((self.path, body))
+            return self._json({"detail": "weg"}, 409 if body["stream"] == 12 else 404 if body["stream"] == 13 else 200)
         if self.path == "/intern/downloads":
             Medienlotse.schreib.append((self.path, body))
             if body["kennung"] == "0" * 32:
@@ -402,6 +408,14 @@ def test_live_tv(client):
     assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten"}
     assert e["programmes"][1]["description"] is None and ("epg", "/intern/kanaele/3/epg?von=50.0") in BILDER
     assert client.get("/api/v1/live/99/epg", params=q).status_code == 404
+    st = client.get("/api/v1/live/3/streams", params=q).json()
+    assert st == {"current": "11", "streams": [{"id": "10", "label": "1 Stream · DE RTL FHD", "disturbed": True}, {"id": "11", "label": "2 Stream", "disturbed": False}]}
+    assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).json() == {"ok": True}
+    assert ("/intern/kanaele/3/wechseln", {"stream": 10}) in Medienlotse.schreib
+    assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "12"}).status_code == 409
+    assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "13"}).status_code == 404
+    assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "x"}).status_code == 400
+    assert client.post("/api/v1/live/99/streams", json={"profile_id": U, "stream": "10"}).status_code == 404
     assert d["channels"][1]["logo"] is None and "marke" not in d["channels"][0] and "url" not in d["channels"][0]
     logo = client.get("/api/v1/live/3/logo")
     assert logo.status_code == 200 and logo.content == b"LOGO" and logo.headers["content-type"] == "image/png"
@@ -419,3 +433,5 @@ def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
     assert client.get("/api/v1/live", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/stream", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/epg", params={"profile_id": U}).status_code == 403
+    assert client.get("/api/v1/live/3/streams", params={"profile_id": U}).status_code == 403
+    assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).status_code == 403
