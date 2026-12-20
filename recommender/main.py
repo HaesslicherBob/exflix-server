@@ -24,7 +24,7 @@ from .lotse import NichtUmgesetzt
 from .media import build_router, item_id
 from .media_lotse import build_router as build_lotse_router
 from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
-from .present import card, clean_name, detail, distinct_sources, episode_label, flags, profile
+from .present import card, clean_name, detail, distinct_sources, episode_label, flags, person_detail, profile
 from .recommender import Recommender
 from .service import Service
 from .tmdb import Tmdb
@@ -235,6 +235,12 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         if focus is None:
             focus = next((n for n, c in enumerate(items) if not c.played), 0)
         return m.Episodes(series_id=sid, season_id=season, items=items, focus_index=focus)
+
+    @v1.get("/persons/{id}", tags=["Titel"], summary="Person aus einer Besetzung mit ihren Titeln in der Bibliothek")
+    def person(id: str, profile_id: str) -> m.PersonDetail:
+        if not hasattr(jf, "person"):
+            raise NichtUmgesetzt("Personen gibt es nur mit dem Medienlotsen")
+        return person_detail(jf.person(user_id(profile_id), item_id(id)))
 
     @v1.get("/series/{id}/next", tags=["Titel"])
     def next_episode(id: str, profile_id: str) -> m.Card:

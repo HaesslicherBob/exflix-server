@@ -59,6 +59,7 @@ async function render() {
   try {
     if (!session.profile || page === "profil") return await showProfiles(fresh);
     if (page === "titel" && id) return await showDetail(id, fresh);
+    if (page === "person" && id) return await showPerson(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
     if (page === "suche") return showSearch();
     if (page === "favoriten") return await showFavorites(fresh);
@@ -264,13 +265,29 @@ async function showDetail(id, fresh) {
     eps.append(h("div", { class: "seasons", "data-nav": "x" }, buttons));
     seasonReady = showSeason(d.selected_season_id, buttons).catch((e) => toast(e.message));
   }
-  if (d.cast.length) below.append(row("Besetzung", d.cast.map(person)));
+  if (d.cast.length) below.append(row("Besetzung", d.cast.map((p) => person(p, () => go(`#/person/${p.id}`)))));
   focusFirst();
   await seasonReady;
   if (fresh() && remembered.has(location.hash)) refocus();
   api.similar(d.id).then((s) => {
     if (s.items.length) below.append(row("Ähnliche Titel", s.items.map((c) => card(c, { onclick: () => open(c) }))));
   }).catch(() => {});
+}
+
+// ---- Person -----------------------------------------------------------------
+// Name, Bild, Lebenslauf und die Titel der Person aus der eigenen Bibliothek (nur Anzeige, alle Texte kommen vom Server).
+async function showPerson(id, fresh) {
+  if (current?.name !== "person") mount("loading", h("section", { class: "screen" }, waiting("")));
+  const d = await api.person(id);
+  if (!fresh()) return;
+  const el = h("section", { class: "screen person-page scroll" }, h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
+    h("div", { class: "who", "data-block": true }, h("div", { class: "portrait" }, d.image ? h("img", { alt: d.name, src: sized(d.image, 400) }) : d.name.slice(0, 1)),
+      h("div", { class: "text" }, h("h1", {}, d.name), d.facts.map((f) => h("p", { class: "muted" }, f)),
+        d.biography && h("p", { class: "clamp bio", tabindex: 0, "data-key": "bio", onclick: (e) => e.currentTarget.classList.toggle("open") }, d.biography))),
+    h("h2", { class: "note" }, `Titel in deiner Bibliothek (${d.items.length})`), d.message && h("p", { class: "note" }, d.message),
+    h("div", { class: "grid posters", "data-nav": "grid" }, d.items.map((c) => poster(c, () => open(c)))), h("div", { class: "end" }));
+  mount("person", el);
+  refocus();
 }
 
 // Fassung vor dem Abspielen wählen: Quelle, Bild und Ton auf einen Blick, nicht verfügbare mit Grund.

@@ -93,8 +93,8 @@ export function row(title, cards, cls = "") {
     h("div", { class: "track", "data-nav": "x" }, cards));
 }
 
-export function person(p) {
-  return h("button", { type: "button", class: "card person", "data-key": p.id },
+export function person(p, onclick) {
+  return h("button", { type: "button", class: "card person", "data-key": p.id, onclick },
     picture(p.image, 200, p.name.slice(0, 1)), h("span", { class: "name" }, p.name),
     p.role && h("span", { class: "sub" }, p.role));
 }

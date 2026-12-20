@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from .jellyfin import norm_id
-from .models import Card, Detail, Flags, Images, Person, Profile, Season
+from .models import Card, Detail, Flags, Images, Person, PersonDetail, Profile, Season
 
 TICKS_PER_MS = 10_000
 COLORS = ["#c8322b", "#2f6fb3", "#2e8b57", "#c77d1e", "#7d4bb0", "#16859a"]
@@ -258,3 +259,50 @@ def version_details(source: dict) -> list[str]:
     if audio:
         out.append("Ton: " + " · ".join(audio[:4]) + (" …" if len(audio) > 4 else ""))
     return out
+
+
+MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+
+
+def _date(text: str | None) -> date | None:
+    try:
+        return date.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def date_text(d: date) -> str:
+    return f"{d.day}. {MONTHS[d.month - 1]} {d.year}"
+
+
+def person_facts(info: dict, today: date | None = None) -> list[str]:
+    born, died = _date(info.get("geburtstag")), _date(info.get("todestag"))
+    today = today or date.today()
+    facts = []
+
+    def years(a: date, b: date) -> int:
+        return b.year - a.year - ((b.month, b.day) < (a.month, a.day))
+    if born:
+        age = years(born, died or today)
+        line = f"Geboren: {date_text(born)}" + (f" in {info['ort']}" if info.get("ort") else "")
+        facts.append(line + (f" ({age} Jahre)" if not died and 0 <= age < 120 else ""))
+    elif info.get("ort"):
+        facts.append(f"Geboren in {info['ort']}")
+    if died:
+        facts.append(f"Gestorben: {date_text(died)}" + (f" ({years(born, died)} Jahre)" if born else ""))
+    return facts
+
+
+def person_detail(p: dict, today: date | None = None) -> PersonDetail:
+    """`p`: Ergebnis von `Lotse.person` (Katalogform). Rolle steht als erster Eintrag in `meta` der Karte."""
+    info, roles = p.get("Info") or {}, p.get("Rollen") or {}
+    cards = []
+    for it in p["Items"]:
+        c = card(it)
+        if roles.get(it["Id"]):
+            c.meta = [f"als {roles[it['Id']]}", *c.meta[:2]]
+        cards.append(c)
+    n = len(cards)
+    return PersonDetail(id=norm_id(p["Id"]), name=p["Name"], image=img(p["Id"], "Primary", "p") if p.get("HatBild") else None,
+                        biography=(info.get("bio") or "").strip() or None, facts=person_facts(info, today), items=cards,
+                        message=None if n else "Keine Titel in deiner Bibliothek.")

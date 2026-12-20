@@ -27,6 +27,7 @@ export const api = {
   profiles: () => call("/profiles"),
   home: () => after(`/home?${pid()}`),
   item: (id) => after(`/items/${id}?${pid()}`),
+  person: (id) => call(`/persons/${id}?${pid()}`),
   similar: (id) => call(`/items/${id}/similar?${pid()}`),
   episodes: (id, season) => after(`/series/${id}/episodes?season_id=${season}&${pid()}`),
   search: (q) => call(`/search?q=${encodeURIComponent(q)}&${pid()}`),
