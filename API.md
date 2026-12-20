@@ -39,6 +39,9 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | PUT `/items/{id}/watchlist` | `{"profile_id", "on"}` | `Flags` (mit `watchlist`, `watchlist_label`); nur mit Medienlotse, sonst 501. Ganz gesehene Filme verlassen die Merkliste von selbst |
 | GET `/watchlist` | `profile_id` | `RowList` (Filme, Serien) |
 | GET `/items/{id}/trailer` | `profile_id` | `Trailer` (YouTube-Kennung, `embed_url`, `watch_url`, optional `stream_url`); 404 ohne Trailer. `/status` meldet in `trailers`, ob das an ist (`off`, `embed`, `stream`) |
+| GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |
+| GET `/live/{id}/stream` | `profile_id` | Strom des Senders als MPEG-TS (läuft, bis der Client trennt; das gibt den Anbieterplatz frei) |
+| GET `/live/{id}/logo` | | Senderlogo (vom Backend geholt, weil die Seite nur eigene Bilder lädt) |
 | GET `/wishes` | `profile_id` | `WishList` (eigene Wünsche mit `status`: verfuegbar, offen, erledigt, abgelehnt; `item_id` gesetzt = liegt schon in der Bibliothek) |
 | GET `/wishes/search` | `profile_id`, `q` | `WishSearch` (TMDB-Treffer; `item_id` = schon da, `wished`) |
 | POST `/wishes` | `WishRequest` | `WishList`: nur ein Wunsch, kein Download. Der Administrator entscheidet im Medienlotsen. Nur mit Medienlotse, sonst 501 |
