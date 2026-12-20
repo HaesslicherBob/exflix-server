@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, config, models as m
 from .index import Index, split_genres
 from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .appupdate import build_router as build_update_router
 from .catalog import Catalog
 from .library import BadFilter, Library, distinct
 from .lotse import NichtUmgesetzt
@@ -330,6 +331,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
 
     app.include_router(v1)
     app.include_router(media)
+    app.include_router(build_update_router())
 
     # ---- Alte Endpunkte (TV-App v0.1.x) ------------------------------------
 
