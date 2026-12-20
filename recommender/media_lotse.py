@@ -19,7 +19,7 @@ from fastapi.responses import Response, StreamingResponse
 from .lotse import Lotse
 from .media import item_id
 
-PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag")
+PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag", "x-alter")
 log = logging.getLogger("uvicorn.error")
 
 
@@ -204,6 +204,16 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         live_profil(profile_id)
         if not any(c["id"] == kanal for c in live_liste()["channels"]):
             raise HTTPException(404, "Sender nicht gefunden")
+
+    @router.get("/live/{kanal}/preview", summary="Live-TV: Standbild des Senders (404, wenn es keines gibt; belegt nie einen Anbieterplatz)")
+    async def live_preview(request: Request, kanal: str, profile_id: str) -> Response:
+        live_sender(kanal, profile_id)
+        return await durchreichen(request, f"/intern/kanaele/{int(kanal)}/standbild", True)
+
+    @router.get("/live/{kanal}/programme-image", summary="Live-TV: Bild einer Sendung")
+    async def live_programme_image(request: Request, kanal: str, profile_id: str, start: float) -> Response:
+        live_sender(kanal, profile_id)
+        return await durchreichen(request, f"/intern/kanaele/{int(kanal)}/sendungsbild?start={float(start)}", True)
 
     @router.get("/live/{kanal}/streams", summary="Live-TV: alternative Streams eines Senders")
     def live_streams(kanal: str, profile_id: str) -> dict:

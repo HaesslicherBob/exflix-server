@@ -70,6 +70,14 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json({"jetzt": 150.0, "sendungen": [
                 {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "Nachrichten", "bild": None},
                 {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}]})
+        if self.path == "/intern/kanaele/3/standbild" or self.path.startswith("/intern/kanaele/3/sendungsbild?start="):
+            BILDER.append(("bild", self.path))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("X-Alter", "300")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"\xff\xd8ok")
         if self.path == "/intern/kanaele/3/streams":
             return self._json({"aktuell": 11, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
                                                           {"id": 11, "quelle": "2 Stream", "name": "", "gestoert": False}]})
@@ -405,9 +413,15 @@ def test_live_tv(client):
                                   "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
     assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
     e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
-    assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten"}
+    assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten", "has_image": False}
     assert e["programmes"][1]["description"] is None and ("epg", "/intern/kanaele/3/epg?von=50.0") in BILDER
     assert client.get("/api/v1/live/99/epg", params=q).status_code == 404
+    pv = client.get("/api/v1/live/3/preview", params=q)
+    assert pv.status_code == 200 and pv.content == b"\xff\xd8ok" and pv.headers["x-alter"] == "300" and pv.headers["content-type"] == "image/jpeg"
+    assert client.get("/api/v1/live/3/programme-image", params={**q, "start": 100}).status_code == 200
+    assert ("bild", "/intern/kanaele/3/sendungsbild?start=100.0") in BILDER
+    assert client.get("/api/v1/live/99/preview", params=q).status_code == 404
+    assert e["programmes"][0]["has_image"] is False
     st = client.get("/api/v1/live/3/streams", params=q).json()
     assert st == {"current": "11", "streams": [{"id": "10", "label": "1 Stream · DE RTL FHD", "disturbed": True}, {"id": "11", "label": "2 Stream", "disturbed": False}]}
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).json() == {"ok": True}
@@ -434,4 +448,5 @@ def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
     assert client.get("/api/v1/live/3/stream", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/epg", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/streams", params={"profile_id": U}).status_code == 403
+    assert client.get("/api/v1/live/3/preview", params={"profile_id": U}).status_code == 403
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).status_code == 403
