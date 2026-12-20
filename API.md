@@ -64,7 +64,8 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 
 - `multi`: mehrere Werte erlaubt, sonst ersetzt der neue den alten. Werte eines Filters gelten als „oder“, verschiedene Filter als „und“.
   Ausnahme „Status“: alle gewählten müssen zutreffen.
-- `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort), es sind tausende.
+- `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort, Reihe), es sind tausende.
+- Filter „collection“ („Reihe“, nur Filme, nur mit Medienlotse): TMDB-Sammlungen wie „Matrix Filmreihe“. Die Detailansicht nennt die Reihe unter `facts`, „Ähnliche“ zeigt Titel derselben Reihe zuerst, und die Startseite bringt täglich wechselnd eine Zeile „Reihe: …“ (ab 3 Titeln, nicht ganz gesehen).
 - Filter „library“: danach `/options?library_id=` neu laden, weil Genres, Jahre und Freigaben andere sind.
   Ohne Vorgabe gilt die größte eingeschaltete Bibliothek. Eine in Jellyfin abgeschaltete bleibt wählbar.
 - Filter „source“ (Stream, TO, NAS …) gibt es bei Filmen und Serien; bei Serien zählt jede Folge mit dieser Quelle. „hdr“ (`any`, `dv`) und `quality:4k`: gelten zusammen für dieselbe Fassung und kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil Jellyfin

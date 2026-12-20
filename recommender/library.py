@@ -39,7 +39,7 @@ QUALITY = {"4k": ("4K", {"traits": ["4k"]}), "hd": ("HD und besser", {"isHd": "t
 HDR = {"any": ("HDR (alle Arten)", {"traits": ["hdr"]}), "dv": ("Nur Dolby Vision", {"traits": ["dv"]})}
 EXTRAS = {"subtitles": ("Mit Untertiteln", {"hasSubtitles": "true"})}
 LETTERS = ["#", *"ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
-LIST_FILTERS = {"genre": "genres", "age": "officialRatings", "tag": "tags", "studio": "studios"}
+LIST_FILTERS = {"genre": "genres", "age": "officialRatings", "tag": "tags", "studio": "studios", "collection": "collections"}
 RANDOM_LIMIT = 300
 ROW = 30
 
@@ -303,6 +303,7 @@ class Library:
                        audio.items(), key=lambda a: (a[0] not in ("Deutsch", "Englisch"), a[0])))),
             Filter(id="extra", label="Extras", multi=True, options=opt((k, v[0]) for k, v in EXTRAS.items())),
             Filter(id="studio", label="Studio", multi=True, searchable=True),
+            Filter(id="collection", label="Reihe", multi=True, searchable=True) if kind == "movies" and hasattr(self.jf, "collection_names") else None,
             Filter(id="tag", label="Schlagwort", multi=True, searchable=True),
             Filter(id="library", label="Bibliothek",
                    options=opt((f["id"], f["name"]) for f in folders) if len(folders) > 1 else []),
@@ -310,7 +311,7 @@ class Library:
         return LibraryOptions(
             kind=kind, title=f"Alle {title}", letters=LETTERS,
             sorts=[Sort(id=i, label=l, default_order=o) for i, l, _, o, only in SORTS if only in (None, kind)],
-            filters=[f for f in filters if f.options or f.searchable])
+            filters=[f for f in filters if f and (f.options or f.searchable)])
 
     def find_options(self, uid: str, kind: str, filter_id: str, text: str, library: str | None) -> list[Option]:
         """Vorschläge für Filter mit tausenden Werten (Schlagwort, Studio)."""
@@ -319,6 +320,8 @@ class Library:
             return []
         if filter_id == "studio":
             names = self.jf.studio_names(uid, folder, KINDS[kind][0], text)
+        elif filter_id == "collection" and hasattr(self.jf, "collection_names"):
+            names = self.jf.collection_names(uid, folder, KINDS[kind][0], text)
         elif filter_id == "tag":
             low = text.lower()
             names = [t for t in self._values(uid, kind, folder).get("Tags") or [] if low in t.lower()]
