@@ -1,4 +1,5 @@
 """Die ganze App mit Lotse als Unterbau (Katalog und Nutzerdaten aus einem nachgebauten Medienlotsen)."""
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -254,7 +255,7 @@ def test_gesehen_markieren_geht_zum_medienlotsen(client):
     Medienlotse.schreib.clear()
     r = client.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True})
     assert r.status_code == 200
-    assert (f"/intern/status", {"profil": U, "titel": M, "favorit": True}) in Medienlotse.schreib
+    assert (f"/intern/status", {"profil": U, "titel": M, "merkliste": True}) in Medienlotse.schreib   # Favoriten = Meine Liste
 
 
 def test_downloads(client):
@@ -311,9 +312,10 @@ def test_merkliste_umschalten_und_anzeigen(client):
     assert r.status_code == 200
     assert (f"/intern/status", {"profil": U, "titel": M, "merkliste": True}) in Medienlotse.schreib
     d = client.get(f"/api/v1/items/{M}", params={"profile_id": U}).json()
-    assert d["watchlist_label"] == "Auf die Merkliste"          # der Fake meldet noch eine leere Liste
-    assert r.json()["watchlist_label"] in ("Auf die Merkliste", "Von der Merkliste entfernen")
-    assert client.get("/api/v1/watchlist", params={"profile_id": U}).json()["message"].startswith("Deine Merkliste ist leer")
+    assert d["watchlist_label"] == "" and d["favorite_label"] == "Auf Meine Liste"      # ein Knopf; der Fake meldet noch eine leere Liste
+    assert r.json()["favorite_label"] in ("Auf Meine Liste", "Von Meiner Liste entfernen") and r.json()["watchlist_label"] == ""
+    assert client.get("/api/v1/watchlist", params={"profile_id": U}).json()["message"].startswith("Meine Liste ist leer")
+    assert client.get("/api/v1/favorites", params={"profile_id": U}).json()["message"].startswith("Meine Liste ist leer")
 
 
 def test_wiedergabe_nimmt_voreinstellung_des_profils(client, monkeypatch):
@@ -363,6 +365,16 @@ def test_wunschliste(client):
     bild = client.get("/api/v1/wishes/image", params={"path": "/abcde.jpg", "w": 400})
     assert bild.status_code == 200 and bild.content == b"JPEG"
     assert client.get("/api/v1/wishes/image", params={"path": "/../x"}).status_code == 400
+
+
+def test_wunsch_jetzt_verfuegbar_wird_hervorgehoben(client, monkeypatch):
+    da = [{**WUENSCHE[0], "status": "verfuegbar", "kennung": M}]
+    monkeypatch.setattr(sys.modules[__name__], "WUENSCHE", da)
+    liste = client.get("/api/v1/wishes", params={"profile_id": U}).json()
+    assert liste["available"] == 1 and liste["items"][0]["status_text"] == "Jetzt verfügbar" and liste["items"][0]["item_id"] == M
+    zeilen = client.get("/api/v1/home", params={"profile_id": U}).json()["rows"]
+    assert zeilen[0]["id"] == "wunsch_da" and zeilen[0]["title"] == "Dein Wunsch ist da"
+    assert [c["id"] for c in zeilen[0]["items"]] == [M] and zeilen[0]["items"][0]["badge"] == "Jetzt verfügbar"
 
 
 def test_aus_weiterschauen_entfernen(client):

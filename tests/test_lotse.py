@@ -203,7 +203,7 @@ def test_userdata_an_titeln_und_serien(lotse):
                                    F1: {"position_ms": 0, "gesehen": True, "anzahl": 2, "zuletzt": "2026-12-03"},
                                    F2: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-04"}}, "favoriten": [M]})
     film = lotse.item(U, M)
-    assert film["UserData"] == {"Played": False, "PlaybackPositionTicks": 600_000 * 10_000, "PlayCount": 0, "IsFavorite": True, "IsWatchlist": False, "LastPlayedDate": "2026-12-02"}
+    assert film["UserData"] == {"Played": False, "PlaybackPositionTicks": 600_000 * 10_000, "PlayCount": 0, "IsFavorite": True, "IsWatchlist": True, "LastPlayedDate": "2026-12-02"}
     c = card(film)
     assert (c.favorite, c.play_label, c.progress_text.startswith("Noch")) == (True, "Fortsetzen", True)
     serie = lotse.item(U, S)
@@ -255,7 +255,7 @@ def test_schreiben_geht_an_den_medienlotsen(lotse):
     lotse.save_user_data(U, M, {"PlaybackPositionTicks": 900_000 * 10_000})
     lotse.save_user_data(U, M, {"Played": True, "PlayCount": 1})
     puts = [a for a in lotse.aufrufe if isinstance(a, tuple)]
-    assert puts[0] == ("PUT", "/intern/status", {"profil": U, "titel": M, "favorit": True})
+    assert puts[0] == ("PUT", "/intern/status", {"profil": U, "titel": M, "merkliste": True})
     assert [a[2]["titel"] for a in puts[1:3]] == [F1, F2], "Serie als gesehen: jede Folge"
     assert puts[3][1:] == ("/intern/fortschritt", {"profil": U, "titel": M, "ereignis": "progress", "position_ms": 900_000, "dauer_ms": 136 * 60_000})
     assert puts[4][2]["ereignis"] == "stop" and puts[4][2]["position_ms"] == puts[4][2]["dauer_ms"] == 136 * 60_000

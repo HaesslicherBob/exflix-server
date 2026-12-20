@@ -36,7 +36,7 @@ Die Wahl wird auf dem Gerät gemerkt. Beim nächsten Start geht es direkt zu „
 
 ## 2. Start
 
-`GET /home`. Von oben: Menü (Start, Filme, Serien, Favoriten, Suche, Profil), großer Titel, Zeilen.
+`GET /home`. Von oben: Menü (Start, Filme, Serien, Meine Liste, Suche, Profil), großer Titel, Zeilen.
 Erster Fokus: „Abspielen“ im großen Titel (`hero`).
 
 - Großer Titel: 15,4 Einheiten hoch ab 6 vom oberen Rand, danach beginnen die Zeilen. Unter 420 Pixeln Höhe ohne Beschreibung.
@@ -92,6 +92,6 @@ Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, w
   „Zurück“ geht vom Wert zur Filterliste und von dort zum Raster.
 - Derselbe Buchstabe noch einmal hebt ihn auf. „Zurücksetzen“ erscheint nur, wenn etwas gewählt ist.
 
-## 8. Favoriten
+## 8. Meine Liste (früher Favoriten und Merkliste)
 
 `GET /favorites`. Je Zeile Überschrift und Posterraster, ohne Favoriten der Text aus `message`. Wird bei jedem Öffnen neu geladen.

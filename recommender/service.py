@@ -75,13 +75,15 @@ class Service:
 
     def refresh_favorites(self, uid: str) -> None:
         """Favoriten- und Merklisten-Zeile der Startseite neu lesen."""
-        lists = {"favoriten": ("Deine Favoriten", self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")),
-                 "merkliste": ("Deine Merkliste", self.library.watchlist(uid, "movies") + self.library.watchlist(uid, "series"))}
+        if getattr(self.jf, "hat_merkliste", False):
+            lists = {"merkliste": ("Meine Liste", self.library.watchlist(uid, "movies") + self.library.watchlist(uid, "series"))}
+        else:
+            lists = {"favoriten": ("Deine Favoriten", self.library.favorites(uid, "movies") + self.library.favorites(uid, "series"))}
         with self._lock:
             home = self.homes.get(uid)
             if not home:
                 return
-            rows = [r for r in home.rows if r.id not in lists]
+            rows = [r for r in home.rows if r.id not in lists and r.id not in ("favoriten", "merkliste")]
             for row_id, (title, items) in lists.items():
                 if items:
                     rows.append(Row(id=row_id, title=title, items=[card(i) for i in items[:ROW_LENGTH]]))
@@ -108,11 +110,32 @@ class Service:
         except JellyfinError as e:
             log.warning("Weiterschauen nicht geladen: %s", e)
             return home, raw
+        da = self.wunsch_da(uid)
+        if da:
+            home = home.model_copy(update={"rows": [Row(id="wunsch_da", title="Dein Wunsch ist da", items=[card(i).model_copy(update={"badge": "Jetzt verfügbar"}) for i in da]), *home.rows]})
+            raw = {**raw, **{norm_id(i["Id"]): i for i in da}}
         if items:
             row = Row(id="weiterschauen", title="Weiterschauen", items=[card(i) for i in items])
             home = home.model_copy(update={"rows": [row, *home.rows]})
             raw = {**raw, **{norm_id(i["Id"]): i for i in items}}
         return home, raw
+
+    def wunsch_da(self, uid: str) -> list[dict]:
+        """Gewünschte Titel, die inzwischen in der Bibliothek liegen (nur Medienlotse); Fehler lassen die Zeile einfach weg."""
+        wuensche = getattr(self.jf, "wuensche", None)
+        if not wuensche:
+            return []
+        out = []
+        try:
+            for w in wuensche(uid):
+                if w["status"] == "verfuegbar" and w.get("kennung"):
+                    try:
+                        out.append(self.jf.item(uid, w["kennung"]))
+                    except JellyfinError:
+                        continue          # z. B. für dieses Profil gesperrt
+        except JellyfinError as e:
+            log.warning("Wünsche nicht geladen: %s", e)
+        return out[:ROW_LENGTH]
 
     @property
     def ready(self) -> bool:

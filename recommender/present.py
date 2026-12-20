@@ -107,14 +107,15 @@ def card(it: dict, in_season: bool = False) -> Card:
     )
 
 
-def watchlist_label(watchlist: bool | None) -> str:
-    return "" if watchlist is None else "Von der Merkliste entfernen" if watchlist else "Auf die Merkliste"
-
-
 def flags(favorite: bool, played: bool, watchlist: bool | None = None) -> Flags:
-    return Flags(favorite=favorite, favorite_label="Aus Favoriten entfernen" if favorite else "Zu Favoriten",
+    """Mit dem Medienlotsen (watchlist nicht None) sind Favoriten und Merkliste dieselbe Liste „Meine Liste“:
+    ein Knopf (`favorite`), der zweite (`watchlist_label`) bleibt leer."""
+    if watchlist is not None:
+        favorite = favorite or watchlist
+    return Flags(favorite=favorite, favorite_label=("Von Meiner Liste entfernen" if favorite else "Auf Meine Liste") if watchlist is not None
+                 else "Aus Favoriten entfernen" if favorite else "Zu Favoriten",
                  played=played, played_label="Als ungesehen markieren" if played else "Als gesehen markieren",
-                 watchlist=bool(watchlist), watchlist_label=watchlist_label(watchlist))
+                 watchlist=bool(watchlist), watchlist_label="")
 
 
 def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:

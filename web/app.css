@@ -268,6 +268,8 @@ h2.note { font-size: 1.7rem; }
 .wishes { padding: 0 var(--safe-x) 8rem; display: flex; flex-direction: column; gap: .8rem; }
 .wish { display: flex; align-items: center; gap: 1.6rem; padding: .8rem 1.4rem; background: var(--surface); border-radius: .6rem; font-size: 1.6rem; }
 .wish .t { font-weight: 600; }
+.wish.ready { outline: .2rem solid var(--accent, #e50914); }
+.wish.ready .s { color: var(--text, #fff); font-weight: 600; }
 .wish .s { flex: 1; color: var(--muted); }
 
 /* Live-TV */

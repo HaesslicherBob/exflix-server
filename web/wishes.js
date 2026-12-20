@@ -11,9 +11,9 @@ export function wishScreen(navBar, open) {
   let timer, no = 0;
 
   function drawMine(list) {
-    mine.replaceChildren(...list.items.map((w) => h("div", { class: "wish" },
-      h("span", { class: "t" }, `${w.title}${w.year ? ` (${w.year})` : ""}`), h("span", { class: "s" }, [w.status_text, w.note].filter(Boolean).join(" · ")),
-      w.item_id ? button("Öffnen", () => open({ id: w.item_id }), { "data-key": `wo-${w.id}` })
+    mine.replaceChildren(...list.items.map((w) => h("div", { class: "wish" + (w.status === "verfuegbar" ? " ready" : "") },
+      h("span", { class: "t" }, `${w.title}${w.year ? ` (${w.year})` : ""}`), h("span", { class: "s" }, [w.status === "verfuegbar" ? "✓ " + w.status_text : w.status_text, w.note].filter(Boolean).join(" · ")),
+      w.item_id ? button(w.status === "verfuegbar" ? "Jetzt ansehen" : "Öffnen", () => open({ id: w.item_id }), { "data-key": `wo-${w.id}` })
         : button("Zurückziehen", async () => { try { drawMine(await api.wishRemove(w.id)); } catch (e) { toast(e.message); } }, { "data-key": `wr-${w.id}` }))));
     if (!list.items.length) mine.replaceChildren(h("p", { class: "muted" }, list.message || ""));
   }
