@@ -223,6 +223,11 @@ class Intro(BaseModel):
     end_ms: int
 
 
+class Outro(BaseModel):
+    lead_ms: int = Field(description="So lange vor dem Ende beginnt der Abspann: ab dann „Nächste Folge“ anbieten")
+    auto_ms: int = Field(description="Ohne Eingabe so lange nach dem Angebot automatisch zur nächsten Folge; 0 = erst am Ende")
+
+
 class Playback(BaseModel):
     item_id: str
     session_id: str
@@ -237,6 +242,7 @@ class Playback(BaseModel):
     subtitle_tracks: list[SubtitleTrack]
     next: Card | None = Field(None, description="Nächste Folge")
     intro: Intro | None = Field(None, description="Intro der Folge, falls erkannt: dazwischen „Intro überspringen“ anbieten, Sprung auf end_ms")
+    outro: Outro | None = Field(None, description="Abspann der Folge, falls für die Serie eingestellt; sonst gilt der Standard der Oberfläche")
     report_interval_ms: int = 10_000
     seek_step_ms: int = 10_000
 

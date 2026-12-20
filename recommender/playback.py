@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 
 from .jellyfin import Jellyfin, JellyfinError, norm_id
-from .models import (Intro, Playback, PlaybackRequest, ProgressRequest, ProgressResult,
+from .models import (Intro, Outro, Playback, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
                       version_details, version_labels)
@@ -196,6 +196,7 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
     audio = req.audio_index if req.audio_index is not None else src.get("DefaultAudioStreamIndex")
     unread = direct is not None and not streams
     nxt = jf.episode_after(uid, item) if item.get("Type") == "Episode" else None
+    extras = _extras(jf, item)
     return Playback(
         item_id=iid, session_id=f"{device}.{data.get('PlaySessionId') or ''}",
         title=info.title, subtitle=info.subtitle, mode=mode, url=url, start_ms=start_ms,
@@ -209,15 +210,27 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
             url=f"/api/v1/subtitles/{iid}/{sid}/{s['Index']}.vtt" if s.get("IsTextSubtitleStream") else None,
         ) for s in streams if s["Type"] == "Subtitle"],
         next=card(nxt) if nxt else None,
-        intro=intro_of(jf, item),
+        intro=intro_of(extras),
+        outro=outro_of(extras),
     )
 
 
-def intro_of(jf: Jellyfin, item: dict) -> Intro | None:
-    """Nur mit dem Medienlotsen und nur bei Folgen."""
-    if item.get("Type") != "Episode" or not hasattr(jf, "intro"):
+def _extras(jf: Jellyfin, item: dict) -> dict:
+    """Intro und Abspann in einem Aufruf (nur mit dem Medienlotsen und nur bei Folgen)."""
+    if item.get("Type") != "Episode" or not hasattr(jf, "folge_extras"):
+        return {}
+    return jf.folge_extras(norm_id(item["Id"]))
+
+
+def outro_of(extras: dict) -> Outro | None:
+    o = extras.get("outro")
+    if not o or not o.get("vor_ende"):
         return None
-    zeiten = jf.intro(norm_id(item["Id"]))
+    return Outro(lead_ms=int(o["vor_ende"]) * 1000, auto_ms=int(o.get("weiter_nach") or 0) * 1000)
+
+
+def intro_of(extras: dict) -> Intro | None:
+    zeiten = extras.get("intro")
     if not zeiten or zeiten.get("von") is None or zeiten.get("bis") is None or zeiten["bis"] <= zeiten["von"]:
         return None
     return Intro(start_ms=int(zeiten["von"] * 1000), end_ms=int(zeiten["bis"] * 1000))
