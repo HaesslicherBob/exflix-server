@@ -36,6 +36,7 @@ export const api = {
   favorites: () => call(`/favorites?${pid()}`),
   watchlist: () => call(`/watchlist?${pid()}`),
   live: () => call(`/live?${pid()}`),
+  liveEpg: (id) => call(`/live/${encodeURIComponent(id)}/epg?${pid()}`),
   liveUrl: (id) => `/api/v1/live/${encodeURIComponent(id)}/stream?${pid()}`,
   wishes: () => call(`/wishes?${pid()}`),
   wishSearch: (q) => call(`/wishes/search?q=${encodeURIComponent(q)}&${pid()}`),

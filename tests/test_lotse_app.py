@@ -61,8 +61,15 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path == "/intern/kanaele":
             return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
                 {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
-                 "gruppe": "DE", "kategorien": ["Nachrichten"]},
+                 "gruppe": "DE", "kategorien": ["Nachrichten"],
+                 "jetzt": {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "x", "bild": None},
+                 "danach": {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}},
                 {"id": 4, "nummer": 2, "name": "Sport 1", "logo": "", "url": "http://x/live/def456.ts", "gruppe": "DE", "kategorien": ["Sport"]}]})
+        if self.path.startswith("/intern/kanaele/3/epg"):
+            BILDER.append(("epg", self.path))
+            return self._json({"jetzt": 150.0, "sendungen": [
+                {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "Nachrichten", "bild": None},
+                {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}]})
         if self.path.startswith("/intern/wuensche"):
             return self._json({"wuensche": WUENSCHE})
         if self.path.startswith("/intern/wunschsuche"):
@@ -388,7 +395,13 @@ def test_live_tv(client):
     q = {"profile_id": U}
     d = client.get("/api/v1/live", params=q).json()
     assert d["categories"] == ["Sport", "Nachrichten"]
-    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"]}
+    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"],
+                                  "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
+    assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
+    e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
+    assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten"}
+    assert e["programmes"][1]["description"] is None and ("epg", "/intern/kanaele/3/epg?von=50.0") in BILDER
+    assert client.get("/api/v1/live/99/epg", params=q).status_code == 404
     assert d["channels"][1]["logo"] is None and "marke" not in d["channels"][0] and "url" not in d["channels"][0]
     logo = client.get("/api/v1/live/3/logo")
     assert logo.status_code == 200 and logo.content == b"LOGO" and logo.headers["content-type"] == "image/png"
@@ -405,3 +418,4 @@ def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
     monkeypatch.setattr(lotse, "auffrischen", lambda *a, **k: None)
     assert client.get("/api/v1/live", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/stream", params={"profile_id": U}).status_code == 403
+    assert client.get("/api/v1/live/3/epg", params={"profile_id": U}).status_code == 403

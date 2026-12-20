@@ -165,7 +165,7 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         live_profil(profile_id)
         d = live_liste()
         # Logos kommen vom Anbieter; die Seite darf nur Bilder von sich selbst laden, also holt sie das Backend.
-        return {"categories": d["categories"],
+        return {"categories": d["categories"], "time": time.time(),
                 "channels": [{**{k: v for k, v in c.items() if k not in ("marke", "logo")}, "logo": f"/api/v1/live/{c['id']}/logo" if c["logo"] else None}
                              for c in d["channels"]]}
 
@@ -188,6 +188,16 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
                 raise HTTPException(404, "Kein Logo")
             z = logos[kanal] = (time.monotonic(), up.content, typ)
         return Response(z[1], media_type=z[2], headers={"cache-control": "public, max-age=86400"})
+
+    @router.get("/live/{kanal}/epg", summary="Live-TV: Programm eines Senders")
+    def live_epg(kanal: str, profile_id: str, von: float | None = None, bis: float | None = None) -> dict:
+        live_profil(profile_id)
+        if not any(c["id"] == kanal for c in live_liste()["channels"]):
+            raise HTTPException(404, "Sender nicht gefunden")
+        try:
+            return lotse.live_epg(kanal, von, bis)
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
 
     @router.api_route("/live/{kanal}/stream", methods=["GET", "HEAD"], summary="Live-TV: Strom eines Senders (MPEG-TS)")
     async def live_stream(request: Request, kanal: str, profile_id: str) -> Response:
