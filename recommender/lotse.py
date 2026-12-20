@@ -735,7 +735,7 @@ class Lotse:
                 j["beruehrt"] += 1
             if d.get("zuletzt"):
                 j["zuletzt"] = max(j["zuletzt"] or "", d["zuletzt"])
-        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]), "merkliste": set(roh.get("merkliste") or []), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel,
+        nd = {"daten": roh["daten"], "favoriten": set(roh["favoriten"]) | set(roh.get("merkliste") or []), "merkliste": set(roh["favoriten"]) | set(roh.get("merkliste") or []), "serien": serien, "je_serie": je_serie, "je_staffel": je_staffel,
               "weiter_aus": roh.get("weiter_aus") or {}, "weiter_ab": roh.get("weiter_ab") or ""}
         self._nd[uid] = (self._now(), nd)
         return nd
@@ -755,7 +755,7 @@ class Lotse:
         if it["Type"] == "Series":
             zuletzt = nd["je_serie"].get(it["Id"], {}).get("zuletzt")
         return {"Played": self._gesehen(nd, it), "PlaybackPositionTicks": int(d.get("position_ms") or 0) * TICKS // 1000,
-                "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["favoriten"], "IsWatchlist": it["Id"] in nd["merkliste"], "LastPlayedDate": zuletzt}
+                "PlayCount": d.get("anzahl") or 0, "IsFavorite": it["Id"] in nd["merkliste"], "IsWatchlist": it["Id"] in nd["merkliste"], "LastPlayedDate": zuletzt}
 
     def _mit(self, uid: str | None, items: list[dict]) -> list[dict]:
         """Kopien mit `UserData` dieses Profils; ohne Profil bleibt der Katalogstand."""
@@ -837,10 +837,7 @@ class Lotse:
 
     def set_flag(self, user_id: str, item_id: str, flag: str, on: bool) -> None:
         it = self.item(user_id, item_id)
-        if flag == "favorite":
-            self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "favorit": on})
-            return
-        if flag == "watchlist":
+        if flag in ("favorite", "watchlist"):      # Favoriten und Merkliste sind eine Liste („Meine Liste“)
             self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": item_id, "merkliste": on})
             return
         ziele = [e["Id"] for e in self._serie_folgen(item_id)] if it["Type"] == "Series" else \

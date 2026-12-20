@@ -36,7 +36,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/library/{kind}/options` | `profile_id`, `library_id` | `LibraryOptions` |
 | GET `/library/{kind}/options/{filter}` | `profile_id`, `q`, `library_id` | `Option[]` |
 | GET `/favorites` | `profile_id` | `RowList` |
-| PUT `/items/{id}/watchlist` | `{"profile_id", "on"}` | `Flags` (mit `watchlist`, `watchlist_label`); nur mit Medienlotse, sonst 501. Ganz gesehene Filme verlassen die Merkliste von selbst |
+| PUT `/items/{id}/watchlist` | `{"profile_id", "on"}` | `Flags` (mit `watchlist`, `watchlist_label`); nur mit Medienlotse, sonst 501. Mit dem Medienlotsen sind Favoriten und Merkliste dieselbe Liste „Meine Liste“: `favorite` und `watchlist` schalten dasselbe, `watchlist_label` bleibt leer (nur `favorite_label` zeigt den Knopf). Gesehene Titel bleiben auf der Liste |
 | GET `/watchlist` | `profile_id` | `RowList` (Filme, Serien) |
 | GET `/items/{id}/trailer` | `profile_id` | `Trailer` (YouTube-Kennung, `embed_url`, `watch_url`, optional `stream_url`); 404 ohne Trailer. `/status` meldet in `trailers`, ob das an ist (`off`, `embed`, `stream`) |
 | GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |

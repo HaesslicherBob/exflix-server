@@ -370,7 +370,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
                 for kind, title in (("movies", "Filme"), ("series", "Serien"))]
         rows = [r for r in rows if r.items]
         return m.RowList(rows=rows, message=None if rows else
-                         "Deine Merkliste ist leer. Wähle bei einem Film oder einer Serie „Auf die Merkliste“.")
+                         "Meine Liste ist leer. Wähle bei einem Film oder einer Serie „Auf Meine Liste“.")
 
     @v1.put("/items/{id}/played", tags=["Titel"])
     def played(id: str, body: m.FlagRequest) -> m.Flags:
@@ -409,7 +409,7 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     def wish_list(rows: list[dict]) -> m.WishList:
         items = [m.Wish(id=w["id"], kind=KIND[w["art"]], tmdb_id=w["tmdb"], title=w["titel"], year=w["jahr"], image=wish_image(w["poster"]),
                         status=w["status"], status_text=WISH_TEXT[w["status"]], note=w.get("notiz") or "", item_id=w.get("kennung")) for w in rows]
-        return m.WishList(items=items, message=None if items else "Noch nichts gewünscht. Suche einen Titel, den du gern hättest.")
+        return m.WishList(items=items, available=sum(w.status == "verfuegbar" for w in items), message=None if items else "Noch nichts gewünscht. Suche einen Titel, den du gern hättest.")
 
     def wishes_of(uid: str):
         if not hasattr(jf, "wuensche"):
@@ -463,7 +463,8 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
                 for kind, title in (("movies", "Filme"), ("series", "Serien"))]
         rows = [r for r in rows if r.items]
         return m.RowList(rows=rows, message=None if rows else
-                         "Noch keine Favoriten. Wähle bei einem Film oder einer Serie „Zu Favoriten“.")
+                         "Meine Liste ist leer. Wähle bei einem Film oder einer Serie „Auf Meine Liste“." if getattr(jf, "hat_merkliste", False)
+                         else "Noch keine Favoriten. Wähle bei einem Film oder einer Serie „Zu Favoriten“.")
 
     app.include_router(v1)
     app.include_router(media)

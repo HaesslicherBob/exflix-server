@@ -68,7 +68,7 @@ async function render() {
     if (page === "live") return await showLive();
     if (page === "wuensche") return await showWishes();
     if (page === "favoriten") return await showFavorites(fresh);
-    if (page === "merkliste") return await showFavorites(fresh, "watchlist", "Merkliste");
+    if (page === "merkliste") return await showFavorites(fresh);   // alter Name: Favoriten und Merkliste sind „Meine Liste“
     const kind = KINDS[page];
     if (kind && id === "alle") return await showLibrary(kind, shared, fresh);
     return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
@@ -119,7 +119,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["live", "Live-TV", "#/live", "tv"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "tv"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
@@ -263,7 +263,7 @@ async function showWishes() {
 }
 
 // ---- Favoriten --------------------------------------------------------------
-async function showFavorites(fresh, name = "favorites", heading = "Favoriten") {
+async function showFavorites(fresh, name = "favorites", heading = "Meine Liste") {
   if (current?.name !== name) mount("loading", h("section", { class: "screen" }, waiting("")));
   const d = await api[name]();
   if (!fresh()) return;

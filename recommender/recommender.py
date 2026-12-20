@@ -109,6 +109,12 @@ class Recommender:
         name = random.Random(seed + "reihe").choice(open_)
         return [RowPlan.of("reihe", f"Reihe: {name}", found[name])]
 
+    def listen_zeilen(self, user_id: str) -> list[RowPlan]:
+        """Mit dem Medienlotsen eine Zeile „Meine Liste“ (Favoriten und Merkliste sind eine Liste), sonst wie bisher zwei."""
+        if getattr(self.jf, "hat_merkliste", False):
+            return [RowPlan.of("merkliste", "Meine Liste", self.library.watchlist(user_id, "movies") + self.library.watchlist(user_id, "series"))]
+        return [RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series"))]
+
     def plan(self, user_id: str, recent: list[dict], shared: dict[str, RowPlan],
              allowed_tags: list[str] | None = None) -> list[RowPlan]:
         watched = list(dict.fromkeys(t for t in map(self._title_id, recent) if t))
@@ -120,8 +126,7 @@ class Recommender:
             shared["neu"],
             *self.weil_du_gesehen(watched, seen),
             shared["beliebt"],
-            RowPlan.of("merkliste", "Deine Merkliste", self.library.watchlist(user_id, "movies") + self.library.watchlist(user_id, "series")),
-            RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series")),
+            *self.listen_zeilen(user_id),
             *self.collection_rows(user_id, seed),
             *self.genre_rows(seed, seen),
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),

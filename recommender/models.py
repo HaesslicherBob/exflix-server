@@ -98,6 +98,7 @@ class Wish(BaseModel):
 
 class WishList(BaseModel):
     items: list[Wish]
+    available: int = Field(0, description="Wie viele Wünsche inzwischen in der Bibliothek liegen („Jetzt verfügbar“)")
     message: str | None = None
 
 
