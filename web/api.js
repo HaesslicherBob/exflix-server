@@ -37,6 +37,8 @@ export const api = {
     call(`/library/${kind}/options/${filter}?${pid()}&q=${encodeURIComponent(q)}${library ? "&library_id=" + library : ""}`),
   library: (kind, query) => call(`/library/${kind}?${pid()}&${query}`),
   flag: (id, flag, on) => post(`/items/${id}/${flag}`, { profile_id: session.profile.id, on }, false, "PUT"),
+  status: () => call("/status"),
+  trailer: (id) => call(`/items/${id}/trailer?${pid()}`),
   downloads: () => call("/downloads"),
   download: (id) => post(`/items/${id}/download`, {}),
   downloadControl: (id, action) => post(`/downloads/${id}/${action}`, {}),

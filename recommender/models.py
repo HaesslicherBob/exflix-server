@@ -263,3 +263,13 @@ class Status(BaseModel):
     last_error: str | None
     index: dict
     tmdb: bool
+    trailers: str = Field("off", description="off | embed | stream: ob Trailer abrufbar sind und wie")
+
+
+class Trailer(BaseModel):
+    key: str = Field(description="YouTube-Kennung")
+    name: str
+    language: str
+    embed_url: str = Field(description="Einbettbarer Player (iframe)")
+    watch_url: str = Field(description="Normale Seite, z. B. für die YouTube-App")
+    stream_url: str | None = Field(None, description="Direkt abspielbare Adresse, nur mit TRAILER_MODE=stream und TRAILER_STREAM_URL")

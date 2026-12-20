@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import urllib.error
 from contextlib import asynccontextmanager
 from html import escape
@@ -29,7 +30,14 @@ from .service import Service
 from .tmdb import Tmdb
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' blob:; "
+def _origin(url: str) -> str:
+    from urllib.parse import urlsplit
+    p = urlsplit(url.replace("{key}", "x"))
+    return f"{p.scheme}://{p.netloc}" if p.scheme in ("http", "https") and p.netloc else ""
+
+
+CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' blob: " + _origin(config.TRAILER_STREAM_URL) + "; "
+       "frame-src https://www.youtube-nocookie.com; "
        "worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'")
 log = logging.getLogger("uvicorn.error")
 
@@ -107,7 +115,43 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
     @v1.get("/status", tags=["System"])
     def status() -> m.Status:
         return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=svc.last_refresh,
-                        last_error=svc.last_error, index=index.stats(), tmdb=tmdb.enabled)
+                        last_error=svc.last_error, index=index.stats(), tmdb=tmdb.enabled,
+                        trailers=trailer_mode())
+
+    def trailer_mode() -> str:
+        mode = config.TRAILER_MODE
+        if mode not in ("embed", "stream") or not tmdb.enabled:
+            return "off"
+        return "stream" if mode == "stream" and config.TRAILER_STREAM_URL else "embed"
+
+    trailer_cache: dict[tuple[str, str], tuple[float, dict | None]] = {}
+
+    @v1.get("/items/{id}/trailer", tags=["Titel"], responses={404: {"description": "Kein Trailer verfügbar oder abgeschaltet"}})
+    def trailer(id: str, profile_id: str) -> m.Trailer:
+        iid, uid = item_id(id), user_id(profile_id)
+        mode = trailer_mode()
+        if mode == "off":
+            raise HTTPException(404, "Trailer sind abgeschaltet")
+        data = jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
+        if data.get("Type") == "Episode" and data.get("SeriesId"):
+            data = jf.item(uid, norm_id(data["SeriesId"]))
+        tmdb_id = (data.get("ProviderIds") or {}).get("Tmdb")
+        kind = "Series" if data.get("Type") == "Series" else "Movie"
+        if not tmdb_id:
+            raise HTTPException(404, "Kein Trailer gefunden")
+        slot, now = (kind, str(tmdb_id)), time.time()
+        hit = trailer_cache.get(slot)
+        if not hit or now - hit[0] > 86_400:
+            hit = (now, tmdb.trailer(kind, str(tmdb_id)))
+            trailer_cache[slot] = hit
+        found = hit[1]
+        if not found:
+            raise HTTPException(404, "Kein Trailer gefunden")
+        key = found["key"]
+        return m.Trailer(key=key, name=found["name"], language=found["language"],
+                         embed_url=f"https://www.youtube-nocookie.com/embed/{key}?autoplay=1&rel=0",
+                         watch_url=f"https://www.youtube.com/watch?v={key}",
+                         stream_url=config.TRAILER_STREAM_URL.replace("{key}", key) if mode == "stream" else None)
 
     @v1.get("/profiles", tags=["Profile"])
     def profiles() -> list[m.Profile]:

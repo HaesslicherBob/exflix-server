@@ -239,3 +239,7 @@ h2.note { font-size: 1.7rem; }
 /* Intro überspringen: unten rechts über der Leiste */
 .player [data-skip] { position: absolute; right: 2rem; bottom: 9rem; z-index: 3; }
 .player [data-skip][hidden] { display: none; }
+
+.trailer { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; }
+.trailer .trailer-media { flex: 1; width: 100%; border: 0; background: #000; }
+.trailer .btn { position: absolute; top: var(--safe-y, 1.5rem); left: 2rem; }
