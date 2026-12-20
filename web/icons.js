@@ -7,6 +7,7 @@ const PATHS = {
   heartFull: '<path fill="currentColor" d="M12 20s-8-5-8-10.8A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.2C20 15 12 20 12 20z"/>',
   bookmark: '<path d="M7 4h10v16l-5-3.8L7 20z"/>',
   bookmarkFull: '<path fill="currentColor" d="M7 4h10v16l-5-3.8L7 20z"/>',
+  gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-3 0-4.5-1-4.5-2.5S9 4 10.5 5 12 9 12 9zM12 9c3 0 4.5-1 4.5-2.5S15 4 13.5 5 12 9 12 9z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/>',
   trailer: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>',

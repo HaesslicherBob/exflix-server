@@ -381,6 +381,64 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
                      start: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200)) -> m.LibraryPage:
         return library.page(user_id(profile_id), kind, sort, order, letter or None, f, start, limit)
 
+    # ---- Wunschliste (nur Medienlotse) ----------------------------------------
+
+    WISH_TEXT = {"verfuegbar": "Jetzt verfügbar", "offen": "Wartet auf Freigabe", "erledigt": "Erledigt", "abgelehnt": "Abgelehnt"}
+    KIND = {"film": "movie", "serie": "series"}
+
+    def wish_image(path: str | None) -> str | None:
+        return f"/api/v1/wishes/image?path={path}" if path else None
+
+    def wish_list(rows: list[dict]) -> m.WishList:
+        items = [m.Wish(id=w["id"], kind=KIND[w["art"]], tmdb_id=w["tmdb"], title=w["titel"], year=w["jahr"], image=wish_image(w["poster"]),
+                        status=w["status"], status_text=WISH_TEXT[w["status"]], note=w.get("notiz") or "", item_id=w.get("kennung")) for w in rows]
+        return m.WishList(items=items, message=None if items else "Noch nichts gewünscht. Suche einen Titel, den du gern hättest.")
+
+    def wishes_of(uid: str):
+        if not hasattr(jf, "wuensche"):
+            raise NichtUmgesetzt("Die Wunschliste gibt es nur mit dem Medienlotsen")
+        return jf
+
+    @v1.get("/wishes", tags=["Wunschliste"])
+    def wishes(profile_id: str) -> m.WishList:
+        uid = user_id(profile_id)
+        return wish_list(wishes_of(uid).wuensche(uid))
+
+    @v1.get("/wishes/search", tags=["Wunschliste"])
+    def wishes_search(profile_id: str, q: str = Query("", max_length=100)) -> m.WishSearch:
+        uid, q = user_id(profile_id), q.strip()
+        src = wishes_of(uid)
+        if len(q) < 2:
+            return m.WishSearch(items=[], message="Gib mindestens zwei Zeichen ein.")
+        try:
+            hits = src.wunschsuche(uid, q)
+        except urllib.error.HTTPError as e:
+            raise HTTPException(503 if e.code in (502, 503) else 502, "Die Titelsuche ist gerade nicht verfügbar") from None
+        items = [m.WishHit(kind=KIND[h["art"]], tmdb_id=h["tmdb"], title=h["titel"], year=h["jahr"], image=wish_image(h["poster"]), image_path=h["poster"],
+                           overview=h.get("text") or None, item_id=h.get("kennung"), wished=h["gewuenscht"]) for h in hits]
+        return m.WishSearch(items=items, message=None if items else f"Keine Treffer für „{q}“.")
+
+    @v1.post("/wishes", tags=["Wunschliste"])
+    def wish_add(body: m.WishRequest) -> m.WishList:
+        uid = user_id(body.profile_id)
+        art = {v: k for k, v in KIND.items()}[body.kind]
+        try:
+            return wish_list(wishes_of(uid).wunsch_neu(uid, art, body.tmdb_id, body.title, body.year, body.image_path))
+        except urllib.error.HTTPError as e:
+            if e.code == 400:
+                raise HTTPException(400, "Dieser Wunsch ist unvollständig") from None
+            raise
+
+    @v1.delete("/wishes/{wish_id}", tags=["Wunschliste"])
+    def wish_remove(wish_id: int, profile_id: str) -> m.WishList:
+        uid = user_id(profile_id)
+        try:
+            return wish_list(wishes_of(uid).wunsch_weg(uid, wish_id))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise HTTPException(404, "Wunsch nicht gefunden") from None
+            raise
+
     @v1.get("/favorites", tags=["Filme und Serien"])
     def favorites(profile_id: str) -> m.RowList:
         uid = user_id(profile_id)

@@ -17,6 +17,8 @@ from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1
 U = "0f" * 16
 BILDER = []
 ZEIT = {"rest_s": None, "text": None}
+WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
+             "status": "offen", "notiz": "", "kennung": None}]
 
 
 class Medienlotse(BaseHTTPRequestHandler):
@@ -43,6 +45,17 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
+        if self.path.startswith("/intern/wuensche"):
+            return self._json({"wuensche": WUENSCHE})
+        if self.path.startswith("/intern/wunschsuche"):
+            return self._json({"treffer": [{"art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "text": "Chemie", "kennung": None, "gewuenscht": False},
+                                           {"art": "film", "tmdb": 603, "titel": "Matrix", "jahr": 1999, "poster": None, "text": "", "kennung": M, "gewuenscht": False}]})
+        if self.path.startswith("/intern/wunschbild"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"JPEG")
         if self.path.endswith("/zeit"):
             return self._json(ZEIT)
         if self.path.startswith("/intern/profil/"):
@@ -106,6 +119,9 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path == "/intern/wuensche":
+            Medienlotse.schreib.append((self.path, body))
+            return self._json({"id": 5, "wuensche": WUENSCHE})
         if self.path.endswith("/sehzeit"):
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
@@ -123,7 +139,7 @@ class Medienlotse(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         Medienlotse.schreib.append((self.path, None))
-        self._json({"ok": True})
+        self._json({"wuensche": []} if self.path.startswith("/intern/wuensche") else {"ok": True})
 
     def log_message(self, *a):
         pass
@@ -298,3 +314,22 @@ def test_sehzeit_sperrt_start_und_meldet_rest(client):
         assert client.post("/api/v1/progress", json={**kopf, "event": "stop", "position_ms": 70_000}).json()["time_left_s"] is None
     finally:
         ZEIT.update(rest_s=None, text=None)
+
+
+def test_wunschliste(client):
+    Medienlotse.schreib.clear()
+    q = {"profile_id": U}
+    liste = client.get("/api/v1/wishes", params=q).json()
+    assert [(w["title"], w["status_text"], w["kind"]) for w in liste["items"]] == [("Breaking Bad", "Wartet auf Freigabe", "series")]
+    assert liste["items"][0]["image"] == "/api/v1/wishes/image?path=/abcde.jpg"
+    treffer = client.get("/api/v1/wishes/search", params={**q, "q": "bad"}).json()["items"]
+    assert [(t["title"], t["item_id"], t["wished"]) for t in treffer] == [("Breaking Bad", None, False), ("Matrix", M, False)]
+    assert client.get("/api/v1/wishes/search", params={**q, "q": "b"}).json()["message"] == "Gib mindestens zwei Zeichen ein."
+    neu = client.post("/api/v1/wishes", json={**q, "kind": "series", "tmdb_id": 1396, "title": "Breaking Bad", "year": 2008, "image_path": "/abcde.jpg"})
+    assert neu.status_code == 200 and neu.json()["items"][0]["id"] == 5
+    assert ("/intern/wuensche", {"profil": U, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg"}) in Medienlotse.schreib
+    weg = client.delete("/api/v1/wishes/5", params=q).json()
+    assert weg["items"] == [] and "Noch nichts gewünscht" in weg["message"]
+    bild = client.get("/api/v1/wishes/image", params={"path": "/abcde.jpg", "w": 400})
+    assert bild.status_code == 200 and bild.content == b"JPEG"
+    assert client.get("/api/v1/wishes/image", params={"path": "/../x"}).status_code == 400

@@ -36,8 +36,8 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 
 /* Kopfzeile */
 .nav { position: absolute; z-index: 3; top: var(--safe-y); left: var(--safe-x); right: var(--safe-x);
-  display: flex; align-items: center; gap: 1rem; }
-.brand { margin-right: auto; font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+  display: flex; align-items: center; gap: .6rem; }
+.brand { margin-right: auto; flex: none; white-space: nowrap; font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
 .brand::before { content: ""; display: inline-block; margin-right: .7rem; border: .75rem solid transparent;
   border-left: 1.2rem solid var(--accent); border-right: 0; vertical-align: -.05em; }
 .brand b { color: var(--accent); }
@@ -129,7 +129,7 @@ h1, h2, h3 { font-weight: 700; line-height: 1.15; }
 .person-page .end { height: 8rem; }
 
 /* Filme, Serien, Favoriten, Gesamtansicht */
-.nav .btn { padding: 0 1.2rem; }
+.nav .btn { padding: 0 1rem; flex: none; }
 .nav .btn.bare { min-width: 3rem; padding: 0; }
 .nav .icon { width: 1.5rem; height: 1.5rem; }
 .tight .nav .label { display: none; } /* stark gezoomt: nur Symbole */
@@ -260,3 +260,8 @@ h2.note { font-size: 1.7rem; }
 .pin input:focus { border-color: var(--focus); }
 .pin-msg { min-height: 2.4rem; margin-bottom: 1.6rem; color: var(--muted); font-size: 1.6rem; }
 .pin-actions { display: flex; gap: 1.6rem; }
+
+.wishes { padding: 0 var(--safe-x) 8rem; display: flex; flex-direction: column; gap: .8rem; }
+.wish { display: flex; align-items: center; gap: 1.6rem; padding: .8rem 1.4rem; background: var(--surface); border-radius: .6rem; font-size: 1.6rem; }
+.wish .t { font-weight: 600; }
+.wish .s { flex: 1; color: var(--muted); }
