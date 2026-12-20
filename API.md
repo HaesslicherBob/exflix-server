@@ -45,7 +45,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/app/update` | `app` = App-ID | `version_code`, `version_name`, `notes`, `size`, `sha256`, `url`; 404, wenn keine APK hinterlegt ist (Ordner `APP_UPDATE_DIR`, Standard `<Daten>/apk`, Dateien `<App-ID>.apk` und `<App-ID>.json`) |
 | GET `/app/apk/{App-ID}.apk` | | die APK |
 | POST `/playback` | `PlaybackRequest` | `Playback`. Ohne `audio_index` und `subtitle_index` gilt die Ton-/Untertitel-Voreinstellung des Profils (Medienlotse: Profile → Bearbeiten); `subtitle_index: -1` schaltet ausdrücklich aus. Gewählt werden nur Textuntertitel, sie kommen als `selected` zurück und sind sofort anzuzeigen |
-| POST `/progress` | `ProgressRequest` | `ProgressResult` |
+| POST `/progress` | `ProgressRequest` | `ProgressResult` (`time_left_s`/`time_message`: Tageslimit und Schlafenszeit des Profils aus dem Medienlotsen; bei 0 Wiedergabe beenden und die Meldung zeigen). `/playback` antwortet bei 0 mit 409 und dem Grund |
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
 | GET `/avatar/{id}`, `/stream/{id}`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |

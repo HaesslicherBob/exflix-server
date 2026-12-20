@@ -270,9 +270,26 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         items = [card(i) for i in library.search(uid, q)]
         return m.ItemList(items=items, message=None if items else f"Keine Treffer für „{q}“.")
 
+    def time_state(uid: str) -> dict | None:
+        """Sehzeit-Stand des Profils oder None (kein Medienlotse, keine Grenze, Medienlotse nicht erreichbar)."""
+        check = getattr(jf, "zeit_status", None)
+        if not check:
+            return None
+        try:
+            s = check(uid)
+        except Exception as e:  # lieber weiterschauen lassen als ein Kind wegen eines Netzfehlers zu sperren
+            log.warning("Sehzeit nicht abgefragt: %s", e)
+            return None
+        return s if s.get("rest_s") is not None else None
+
+    session_clock: dict[str, float] = {}
+
     @v1.post("/playback", tags=["Wiedergabe"])
     def playback(body: m.PlaybackRequest) -> m.Playback:
-        item_id(body.item_id), user_id(body.profile_id)
+        item_id(body.item_id)
+        s = time_state(user_id(body.profile_id))
+        if s and s["rest_s"] <= 0:
+            raise Unavailable(s.get("text") or "Die Fernsehzeit ist für jetzt aufgebraucht.")
         if body.version_id:
             item_id(body.version_id)
         return open_playback(jf, body, availability)
@@ -283,6 +300,23 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         result = save_progress(jf, body)
         if result.played:
             svc.mark(uid, iid, played=True)  # „Weiterschauen“ wird ohnehin frisch gelesen
+        add = getattr(jf, "sehzeit", None)
+        if add and body.session_id:
+            now = time.monotonic()
+            before = session_clock.get(body.session_id)
+            session_clock[body.session_id] = now
+            if body.event == "stop":
+                session_clock.pop(body.session_id, None)
+            if len(session_clock) > 200:
+                for k in [k for k, t in session_clock.items() if now - t > 600]:
+                    session_clock.pop(k, None)
+            try:
+                s = add(uid, min(int(now - before), 60)) if before is not None and body.event != "start" else time_state(uid)
+            except Exception as e:
+                log.warning("Sehzeit nicht gemeldet: %s", e)
+                s = None
+            if s and s.get("rest_s") is not None:
+                result = result.model_copy(update={"time_left_s": s["rest_s"], "time_message": s.get("text")})
         return result
 
     def refresh_later(uid: str) -> None:
