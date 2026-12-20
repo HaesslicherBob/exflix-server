@@ -35,6 +35,18 @@ class Medienlotse(BaseHTTPRequestHandler):
         self.wfile.write(roh)
 
     def do_GET(self):
+        if self.path == "/live/abc123.ts":
+            BILDER.append(("live", self.headers.get("Authorization")))
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            return self.wfile.write(b"\x47TS")
+        if self.path == "/logo.png":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"LOGO")
         if self.path.startswith("/p/"):
             BILDER.append(("p", self.headers.get("Authorization"), self.headers.get("Range")))
             self.send_response(206)
@@ -45,6 +57,11 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
+        if self.path == "/intern/kanaele":
+            return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
+                {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
+                 "gruppe": "DE", "kategorien": ["Nachrichten"]},
+                {"id": 4, "nummer": 2, "name": "Sport 1", "logo": "", "url": "http://x/live/def456.ts", "gruppe": "DE", "kategorien": ["Sport"]}]})
         if self.path.startswith("/intern/wuensche"):
             return self._json({"wuensche": WUENSCHE})
         if self.path.startswith("/intern/wunschsuche"):
@@ -346,3 +363,26 @@ def test_wunschliste(client):
     bild = client.get("/api/v1/wishes/image", params={"path": "/abcde.jpg", "w": 400})
     assert bild.status_code == 200 and bild.content == b"JPEG"
     assert client.get("/api/v1/wishes/image", params={"path": "/../x"}).status_code == 400
+
+
+def test_live_tv(client):
+    q = {"profile_id": U}
+    d = client.get("/api/v1/live", params=q).json()
+    assert d["categories"] == ["Sport", "Nachrichten"]
+    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"]}
+    assert d["channels"][1]["logo"] is None and "marke" not in d["channels"][0] and "url" not in d["channels"][0]
+    logo = client.get("/api/v1/live/3/logo")
+    assert logo.status_code == 200 and logo.content == b"LOGO" and logo.headers["content-type"] == "image/png"
+    assert client.get("/api/v1/live/4/logo").status_code == 404
+    r = client.get("/api/v1/live/3/stream", params=q)
+    assert r.status_code == 200 and r.content == b"\x47TS" and r.headers["content-type"] == "video/mp2t"
+    assert ("live", None) in BILDER   # der Schlüssel geht nicht mit zum öffentlichen Live-Weg
+    assert client.get("/api/v1/live/99/stream", params=q).status_code == 404
+
+
+def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
+    lotse = client.app.state.service.jf
+    monkeypatch.setattr(lotse, "_profile", [{"id": U, "name": "Kind", "max_alter": 6}], raising=True)
+    monkeypatch.setattr(lotse, "auffrischen", lambda *a, **k: None)
+    assert client.get("/api/v1/live", params={"profile_id": U}).status_code == 403
+    assert client.get("/api/v1/live/3/stream", params={"profile_id": U}).status_code == 403

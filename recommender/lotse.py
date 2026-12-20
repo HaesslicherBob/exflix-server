@@ -26,6 +26,7 @@ PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erf
 SEITEN_PRUEFEN = 1800  # Sekunden, der Katalog-Aufbau liest seine Seiten aus einem Stand (sonst lädt jede Seite alles neu, solange sich der Stand ständig ändert)
 ERLAUBT_MERKEN = 300  # Sekunden, so lange gilt die Liste der erlaubten Titel eines Profils mit Altersgrenze
 SERIEN_MERKEN = 400   # so viele Serien mit allen Folgen bleiben im Speicher (je Serie rund 100 KB), der Rest wird bei Bedarf geholt
+LIVE_MERKEN = 30   # Sekunden, so lange gilt die Senderliste
 FOLGEN_MERKEN = 5000  # einzeln geholte Folgen (Weiterschauen, Verlauf)
 
 
@@ -112,6 +113,29 @@ class Lotse:
 
     def download_steuern(self, download_id: int, was: str) -> None:
         self._fetch(f"/intern/downloads/{int(download_id)}/{was}", "POST", {})
+
+    # ---- Live-TV (Medienlotse: /intern/kanaele) -----------------------------
+
+    def live_erlaubt(self, user_id: str) -> bool:
+        """Live-TV nur für Profile ohne Altersgrenze: Das Programm der Sender ist nicht bewertet."""
+        self.auffrischen()
+        prof = next((p for p in self._profile if p["id"] == user_id), None)
+        return prof is not None and prof.get("max_alter") is None
+
+    def live_kanaele(self) -> dict:
+        """Senderliste mit Kategorien, kurz gemerkt. Die Adresse des Stroms bleibt im Backend (nur die Marke wird gebraucht)."""
+        with self._lock:
+            z = getattr(self, "_live", None)
+            if z and self._now() - z[0] < LIVE_MERKEN:
+                return z[1]
+        roh = self._fetch("/intern/kanaele")
+        kanaele = [{"id": str(k["id"]), "number": k.get("nummer"), "name": k["name"], "logo": k.get("logo") or None,
+                    "group": k.get("gruppe") or None, "categories": list(k.get("kategorien") or []),
+                    "marke": str(k["url"]).rstrip("/").rsplit("/", 1)[-1].split(".")[0]} for k in roh.get("kanaele") or []]
+        out = {"categories": list(roh.get("kategorien") or []), "channels": kanaele}
+        with self._lock:
+            self._live = (self._now(), out)
+        return out
 
     def auffrischen(self, erzwingen: bool = False, alter: float = PRUEFEN) -> None:
         """Liest den Katalog neu, wenn sich beim Medienlotsen der Stand geändert hat."""

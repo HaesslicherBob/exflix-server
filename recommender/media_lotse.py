@@ -149,4 +149,52 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             raise HTTPException(404, "Fassung nicht gefunden")
         return await durchreichen(request, f"/intern/untertitel/{q['Lotse']['marke']}/{index}.vtt", True)
 
+    def live_profil(profile_id: str) -> None:
+        uid = item_id(profile_id)
+        if not lotse.live_erlaubt(uid):
+            raise HTTPException(403, "Live-TV gibt es für dieses Profil nicht")
+
+    def live_liste() -> dict:
+        try:
+            return lotse.live_kanaele()
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+
+    @router.get("/live", summary="Live-TV: Sender und Kategorien")
+    def live(profile_id: str) -> dict:
+        live_profil(profile_id)
+        d = live_liste()
+        # Logos kommen vom Anbieter; die Seite darf nur Bilder von sich selbst laden, also holt sie das Backend.
+        return {"categories": d["categories"],
+                "channels": [{**{k: v for k, v in c.items() if k not in ("marke", "logo")}, "logo": f"/api/v1/live/{c['id']}/logo" if c["logo"] else None}
+                             for c in d["channels"]]}
+
+    logos: dict[str, tuple[float, bytes, str]] = {}
+
+    @router.get("/live/{kanal}/logo", summary="Live-TV: Senderlogo")
+    async def live_logo(kanal: str) -> Response:
+        k = next((c for c in live_liste()["channels"] if c["id"] == kanal), None)
+        if not k or not k["logo"] or not re.match(r"https?://", k["logo"]):
+            raise HTTPException(404, "Kein Logo")
+        z = logos.get(kanal)
+        if not z or z[0] < time.monotonic() - 86400:
+            try:
+                async with httpx.AsyncClient(timeout=10, follow_redirects=True) as c:
+                    up = await c.get(k["logo"], headers={"Accept": "image/*"})
+            except httpx.HTTPError:
+                raise HTTPException(404, "Logo nicht erreichbar") from None
+            typ = up.headers.get("content-type", "")
+            if up.status_code != 200 or not typ.startswith("image/") or typ.startswith("image/svg") or len(up.content) > 2_000_000:
+                raise HTTPException(404, "Kein Logo")
+            z = logos[kanal] = (time.monotonic(), up.content, typ)
+        return Response(z[1], media_type=z[2], headers={"cache-control": "public, max-age=86400"})
+
+    @router.api_route("/live/{kanal}/stream", methods=["GET", "HEAD"], summary="Live-TV: Strom eines Senders (MPEG-TS)")
+    async def live_stream(request: Request, kanal: str, profile_id: str) -> Response:
+        live_profil(profile_id)
+        k = next((c for c in live_liste()["channels"] if c["id"] == kanal), None)
+        if not k or not re.fullmatch(r"[\w-]{1,80}", k["marke"]):
+            raise HTTPException(404, "Sender nicht gefunden")
+        return await durchreichen(request, f"/live/{k['marke']}.ts", False)
+
     return router, client
