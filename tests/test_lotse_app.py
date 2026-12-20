@@ -42,6 +42,16 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "video/mp2t")
             self.end_headers()
             return self.wfile.write(b"\x47TS")
+        if self.path == "/archiv/abc123/100.ts":
+            BILDER.append(("archiv", self.headers.get("Authorization")))
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            return self.wfile.write(b"\x47ARCHIV")
+        if self.path.startswith("/archiv/"):
+            self.send_response(404)
+            self.end_headers()
+            return
         if self.path == "/logo.png":
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
@@ -61,14 +71,14 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path == "/intern/kanaele":
             return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
                 {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
-                 "gruppe": "DE", "kategorien": ["Nachrichten"],
+                 "gruppe": "DE", "kategorien": ["Nachrichten"], "archiv_tage": 3,
                  "jetzt": {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "x", "bild": None},
                  "danach": {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}},
                 {"id": 4, "nummer": 2, "name": "Sport 1", "logo": "", "url": "http://x/live/def456.ts", "gruppe": "DE", "kategorien": ["Sport"]}]})
         if self.path.startswith("/intern/kanaele/3/epg"):
             BILDER.append(("epg", self.path))
             return self._json({"jetzt": 150.0, "sendungen": [
-                {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "Nachrichten", "bild": None},
+                {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "Nachrichten", "bild": None, "archiv": True},
                 {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}]})
         if self.path == "/intern/kanaele/3/standbild" or self.path.startswith("/intern/kanaele/3/sendungsbild?start="):
             BILDER.append(("bild", self.path))
@@ -409,11 +419,11 @@ def test_live_tv(client):
     q = {"profile_id": U}
     d = client.get("/api/v1/live", params=q).json()
     assert d["categories"] == ["Sport", "Nachrichten"]
-    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"],
+    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3,
                                   "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
     assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
     e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
-    assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten", "has_image": False}
+    assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten", "has_image": False, "catchup": True}
     assert e["programmes"][1]["description"] is None and ("epg", "/intern/kanaele/3/epg?von=50.0") in BILDER
     assert client.get("/api/v1/live/99/epg", params=q).status_code == 404
     pv = client.get("/api/v1/live/3/preview", params=q)
@@ -421,7 +431,12 @@ def test_live_tv(client):
     assert client.get("/api/v1/live/3/programme-image", params={**q, "start": 100}).status_code == 200
     assert ("bild", "/intern/kanaele/3/sendungsbild?start=100.0") in BILDER
     assert client.get("/api/v1/live/99/preview", params=q).status_code == 404
-    assert e["programmes"][0]["has_image"] is False
+    assert e["programmes"][0]["has_image"] is False and e["programmes"][1]["catchup"] is False
+    assert d["channels"][0]["archive_days"] == 3 and d["channels"][1]["archive_days"] == 0
+    ar = client.get("/api/v1/live/3/catchup", params={**q, "start": 100})
+    assert ar.status_code == 200 and ar.content == b"\x47ARCHIV" and ("archiv", None) in BILDER
+    assert client.get("/api/v1/live/3/catchup", params={**q, "start": 101}).status_code == 404
+    assert client.get("/api/v1/live/99/catchup", params={**q, "start": 100}).status_code == 404
     st = client.get("/api/v1/live/3/streams", params=q).json()
     assert st == {"current": "11", "streams": [{"id": "10", "label": "1 Stream · DE RTL FHD", "disturbed": True}, {"id": "11", "label": "2 Stream", "disturbed": False}]}
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).json() == {"ok": True}
@@ -449,4 +464,5 @@ def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
     assert client.get("/api/v1/live/3/epg", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/streams", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/preview", params={"profile_id": U}).status_code == 403
+    assert client.get("/api/v1/live/3/catchup", params={"profile_id": U, "start": 100}).status_code == 403
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).status_code == 403

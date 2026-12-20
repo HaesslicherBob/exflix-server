@@ -215,6 +215,14 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         live_sender(kanal, profile_id)
         return await durchreichen(request, f"/intern/kanaele/{int(kanal)}/sendungsbild?start={float(start)}", True)
 
+    @router.api_route("/live/{kanal}/catchup", methods=["GET", "HEAD"], summary="Live-TV: gelaufene Sendung aus dem Archiv des Anbieters (MPEG-TS, ab Sendungsbeginn)")
+    async def live_catchup(request: Request, kanal: str, profile_id: str, start: float) -> Response:
+        live_profil(profile_id)
+        k = next((c for c in live_liste()["channels"] if c["id"] == kanal), None)
+        if not k or not re.fullmatch(r"[\w-]{1,80}", k["marke"]):
+            raise HTTPException(404, "Sender nicht gefunden")
+        return await durchreichen(request, f"/archiv/{k['marke']}/{start:.0f}.ts", False)
+
     @router.get("/live/{kanal}/streams", summary="Live-TV: alternative Streams eines Senders")
     def live_streams(kanal: str, profile_id: str) -> dict:
         live_sender(kanal, profile_id)

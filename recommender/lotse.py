@@ -138,7 +138,7 @@ class Lotse:
         roh = self._fetch("/intern/kanaele")
         kanaele = [{"id": str(k["id"]), "number": k.get("nummer"), "name": k["name"], "logo": k.get("logo") or None,
                     "group": k.get("gruppe") or None, "categories": list(k.get("kategorien") or []),
-                    "now": _sendung(k.get("jetzt")), "next": _sendung(k.get("danach")),
+                    "now": _sendung(k.get("jetzt")), "next": _sendung(k.get("danach")), "archive_days": int(k.get("archiv_tage") or 0),
                     "marke": str(k["url"]).rstrip("/").rsplit("/", 1)[-1].split(".")[0]} for k in roh.get("kanaele") or []]
         out = {"categories": list(roh.get("kategorien") or []), "channels": kanaele}
         with self._lock:
@@ -149,7 +149,7 @@ class Lotse:
         """Programm eines Senders (Unix-Zeit) aus dem Medienlotsen."""
         q = "&".join(f"{k}={float(v)}" for k, v in (("von", von), ("bis", bis)) if v is not None)
         roh = self._fetch(f"/intern/kanaele/{int(kanal)}/epg" + (f"?{q}" if q else ""))
-        return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None, "has_image": bool(x.get("bild"))}
+        return {"time": roh.get("jetzt"), "programmes": [{**_sendung(x), "description": x.get("beschreibung") or None, "has_image": bool(x.get("bild")), "catchup": bool(x.get("archiv"))}
                                                          for x in roh.get("sendungen") or []]}
 
     def live_streams(self, kanal: str) -> dict:
