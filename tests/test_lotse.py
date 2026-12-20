@@ -432,3 +432,25 @@ def test_personen_fakten_auf_deutsch():
     assert person_facts({"geburtstag": "1980-12-21", "ort": "Wien"}, heute) == ["Geboren: 21. Dezember 1980 in Wien (45 Jahre)"]
     assert person_facts({"geburtstag": "1930-05-01", "todestag": "2010-04-30"}, heute) == ["Geboren: 1. Mai 1930", "Gestorben: 30. April 2010 (79 Jahre)"]
     assert person_facts({"ort": "Rom"}, heute) == ["Geboren in Rom"] and person_facts({}, heute) == []
+
+
+def test_imdb_bewertung_vor_tmdb(lotse, monkeypatch):
+    from recommender import config
+    m = KATALOG["titel"][0]["meta"]
+    m["imdb_bewertung"], m["imdb_stimmen"] = 8.7, 2_200_000
+    try:
+        lotse.auffrischen(erzwingen=True)
+        film = lotse.item("u", M)
+        assert (film["CommunityRating"], film["RatingSource"]) == (8.7, "imdb")
+        assert "IMDb 8,7" in card(film).meta and "★" not in " ".join(card(film).meta)
+        assert [x["Name"] for x in lotse.query(sortBy="CommunityRating", sortOrder="Descending")[0]][0] == "Matrix"
+        assert [x["Name"] for x in lotse.query(minCommunityRating=8.5)[0]] == ["Matrix"], "Filter nutzt die IMDb-Note"
+        monkeypatch.setattr(config, "RATING_SOURCE", "tmdb")
+        lotse.auffrischen(erzwingen=True)
+        f2 = lotse.item("u", M)
+        assert (f2["CommunityRating"], f2["RatingSource"]) == (8.2, "tmdb") and "★ 8,2" in card(f2).meta
+    finally:
+        del m["imdb_bewertung"], m["imdb_stimmen"]
+    monkeypatch.setattr(config, "RATING_SOURCE", "imdb")
+    lotse.auffrischen(erzwingen=True)
+    assert lotse.item("u", M)["RatingSource"] == "tmdb", "ohne IMDb-Note gilt die TMDB-Note"
