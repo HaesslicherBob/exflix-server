@@ -283,7 +283,7 @@ class Lotse:
 
     def users(self) -> list[dict]:
         self.auffrischen()
-        return [{"Id": p["id"], "Name": p["name"], "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
+        return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
 
     def folders(self) -> list[dict]:
         self.auffrischen()

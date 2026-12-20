@@ -42,6 +42,15 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
+        if self.path.startswith("/intern/profil/"):
+            BILDER.append(self.path)
+            if self.path != f"/intern/profil/{U}/bild":
+                return self._json({"detail": "Kein Profilbild"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            return self.wfile.write(b"PNG!")
         if self.path.startswith("/img/"):
             BILDER.append(self.path)
             self.send_response(200)
@@ -60,7 +69,7 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.startswith("/intern/person/"):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
-            return self._json([{"id": U, "name": "Markus"}])
+            return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None}])
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
         if self.path.startswith("/intern/wiedergabe"):
@@ -218,3 +227,13 @@ def test_person_endpunkt(client):
     assert client.get(f"/api/v1/persons/{'9' * 32}", params={"profile_id": U}).status_code == 404
     assert client.get(f"/api/v1/img/{ANNA}", params={"type": "Primary"}).status_code == 200
     assert any(isinstance(b, str) and b.startswith(f"/img/{ANNA}?type=person") for b in BILDER)
+
+
+def test_profilbild_geht_durch(client):
+    p = {x["name"]: x for x in client.get("/api/v1/profiles").json()}
+    assert p["Markus"]["avatar"] == f"/api/v1/avatar/{U}?tag=u123" and p["Luke"]["avatar"] is None
+    r = client.get(p["Markus"]["avatar"])
+    assert r.status_code == 200 and r.content == b"PNG!" and r.headers["content-type"] == "image/png" and "max-age=31536000" in r.headers["cache-control"]
+    assert BILDER[-1] == f"/intern/profil/{U}/bild"
+    assert client.get(f"/api/v1/avatar/{'2' * 32}").status_code == 404
+    assert client.get("/api/v1/avatar/nix").status_code == 400
