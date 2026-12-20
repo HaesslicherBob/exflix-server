@@ -34,7 +34,7 @@ KATALOG = {"stand": "s1", "weiter": None, "titel": [
      "meta": {"beschreibung": "Serie", "genres": ["Doku", "Action"], "freigabe": "FSK-12", "status": "Ended"},
      "staffeln": [{"nr": 1, "name": "Staffel 1", "beschreibung": "S1", "bild": "/s1.jpg"}],
      "folgen": [{"id": F2, "staffel": 1, "folge": 2, "meta": None, "fassungen": [fassung("f" * 32, "2 Stream")]},
-                {"id": F1, "staffel": 1, "folge": 1, "intro": {"von": 62.5, "bis": 82.5}, "meta": {"name": "Teil 1", "beschreibung": "E1", "laufzeit_min": 45, "bild": "/e1.jpg", "datum": "2021-01-02"},
+                {"id": F1, "staffel": 1, "folge": 1, "intro": {"von": 62.5, "bis": 82.5}, "outro": {"vor_ende": 45, "weiter_nach": 8}, "meta": {"name": "Teil 1", "beschreibung": "E1", "laufzeit_min": 45, "bild": "/e1.jpg", "datum": "2021-01-02"},
                  "fassungen": [fassung("9" * 32, "2 Stream"), fassung("8" * 32, "3 TO")]}]}]}
 
 

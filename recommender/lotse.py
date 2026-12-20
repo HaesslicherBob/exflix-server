@@ -199,13 +199,16 @@ class Lotse:
             self._ep = {i: self._ep[i] for i in list(self._ep)[-FOLGEN_MERKEN // 2:]}
         return {i: self._ep[i] for i in ids if i in self._ep}
 
-    def intro(self, item_id: str) -> dict | None:
-        """Intro der Folge in Sekunden {von, bis}, frisch beim Medienlotsen erfragt (nicht aus dem Katalog, der sich nur grob erneuert)."""
+    def folge_extras(self, item_id: str) -> dict:
+        """Intro und Abspann der Folge, frisch beim Medienlotsen erfragt (nicht aus dem Katalog, der sich nur grob erneuert)."""
         try:
             folgen = self._fetch("/intern/folgen", "POST", {"ids": [item_id]})["folgen"]
-        except Exception:  # noqa: BLE001 - ohne Intro wird einfach normal gespielt
-            return None
-        return next((f.get("intro") for f in folgen if f["id"] == item_id), None)
+        except Exception:  # noqa: BLE001 - ohne Angaben wird einfach normal gespielt
+            return {}
+        return next(({"intro": f.get("intro"), "outro": f.get("outro")} for f in folgen if f["id"] == item_id), {})
+
+    def intro(self, item_id: str) -> dict | None:
+        return self.folge_extras(item_id).get("intro")
 
     def _episode(self, item_id: str) -> dict | None:
         return self._episoden([item_id]).get(item_id)

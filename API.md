@@ -113,6 +113,9 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
     val available: Boolean = true, val note: String? = null /* z. B. „NAS ist aus“ */)
 // Eine NAS-Fassung gilt als nicht verfügbar, wenn ihre Datei nur ein Platzhalter ist (Anfang nur Nullbytes; geprüft höchstens einmal pro Minute).
 // /playback nimmt ohne version_id nur verfügbare Fassungen.
+// outro: nur bei Folgen, wenn im Medienlotsen ein Abspann eingestellt ist. Ab `lead_ms` vor dem Ende „Nächste Folge“ anbieten; ohne Eingabe nach `auto_ms`
+// automatisch weiter (0 = erst am Ende). Ohne outro gilt: Angebot in den letzten 25 s, Sprung am Ende.
+@Serializable data class Outro(val lead_ms: Long, val auto_ms: Long)
 @Serializable data class Playback(
     val item_id: String, val session_id: String, val title: String, val subtitle: String? = null,
     val mode: String /* direct | hls */, val url: String, val start_ms: Long, val duration_ms: Long? = null,

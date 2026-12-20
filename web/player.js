@@ -27,7 +27,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
         h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
           button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
 
-  let info = null, hls = null, started = false, closed = false, resumeAt = 0;
+  let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
@@ -111,13 +111,23 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     focusFirst();
   }
 
+  // Mit eingestelltem Abspann: Ohne Eingabe springt der Player nach `auto_ms` zur nächsten Folge. Jede Eingabe hebt das auf.
+  function nextAuto() {
+    const wait = info?.outro?.auto_ms || 0;
+    if (nextOverlay.hidden || !wait || autoOff) { if (nextOverlay.hidden) { clearTimeout(autoTimer); autoTimer = null; autoOff = false; } return; }
+    if (!autoTimer && !video.paused) autoTimer = setTimeout(() => { if (!closed && info?.next && !nextOverlay.hidden && !autoOff) { toast("Nächste Folge"); replace(info.next.id); } }, wait);
+  }
+  for (const type of ["keydown", "pointerdown"]) screen.addEventListener(type, () => { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; autoOff = true; } }, true);
+
   function draw() {
     const at = target ?? position(), all = duration();
     const share = all ? Math.min(100, (at / all) * 100) : 0;
     fill.style.width = knob.style.left = `${share}%`;
     now.textContent = clock(at);
     total.textContent = all ? clock(all) : "";
-    nextOverlay.hidden = !(info?.next && started && all && all - at < NEXT_BEFORE_END && at < all);
+    const lead = info?.outro?.lead_ms || NEXT_BEFORE_END;
+    nextOverlay.hidden = !(info?.next && started && all && all - at < lead && at < all);
+    nextAuto();
     if (!nextOverlay.hidden) skipBtn.hidden = true;
     else skipBtn.hidden = !(info?.intro && started && at >= info.intro.start_ms - 500 && at < info.intro.end_ms - 1500);
     relabel(play, ...(video.paused ? ["Weiter", "play"] : ["Pause", "pause"]));
