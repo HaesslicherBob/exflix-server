@@ -220,6 +220,17 @@ class Lotse:
             return {}
         return next(({"intro": f.get("intro"), "outro": f.get("outro")} for f in folgen if f["id"] == item_id), {})
 
+    def trickplay_info(self, item_id: str, version: str | None = None) -> dict | None:
+        """Vorschaubilder zum Spulen {intervall_ms, breite, hoehe, anzahl} oder None (aus, noch nicht erzeugt oder Medienlotse ohne)."""
+        q = self.quelle(item_id, version)
+        if not q:
+            return None
+        try:
+            i = self._fetch(f"/intern/trickplay/{q['Lotse']['marke']}/info")
+        except Exception:  # noqa: BLE001 - ohne Vorschaubilder wird einfach normal gespielt
+            return None
+        return i if isinstance(i, dict) and i.get("anzahl") else None
+
     def intro(self, item_id: str) -> dict | None:
         return self.folge_extras(item_id).get("intro")
 

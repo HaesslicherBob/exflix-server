@@ -51,6 +51,19 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         return Response(up.content, media_type=up.headers.get("content-type", "image/jpeg"),
                         headers={"cache-control": f"public, max-age={31536000 if tag else 86400}"})
 
+    @router.get("/trickplay/{id}/{version}/{n}.jpg", summary="Vorschaubild beim Spulen")
+    async def trickplay(id: str, version: str, n: int) -> Response:
+        q = lotse.quelle(item_id(id), item_id(version))
+        if not q or n < 0:
+            raise HTTPException(404, "Keine Vorschaubilder")
+        try:
+            up = await client.get(f"/intern/trickplay/{q['Lotse']['marke']}/{n}.jpg", headers=schluessel)
+        except httpx.HTTPError:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        if up.status_code != 200:
+            raise HTTPException(404 if up.status_code == 404 else 502, "Kein Bild")
+        return Response(up.content, media_type="image/jpeg", headers={"cache-control": "public, max-age=86400"})
+
     @router.get("/wishes/image", summary="Plakat eines Wunschtitels")
     async def wish_image(path: str, w: int = 342) -> Response:
         if not re.fullmatch(r"/[A-Za-z0-9_-]{5,60}\.jpg", path):

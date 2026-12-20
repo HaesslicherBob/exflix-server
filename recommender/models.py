@@ -297,6 +297,14 @@ class Outro(BaseModel):
     auto_ms: int = Field(description="Ohne Eingabe so lange nach dem Angebot automatisch zur nächsten Folge; 0 = erst am Ende")
 
 
+class Trickplay(BaseModel):
+    interval_ms: int = Field(description="Abstand der Vorschaubilder")
+    width: int
+    height: int
+    count: int
+    url_template: str = Field(description="Adresse eines Vorschaubilds; {n} = Nummer ab 0 (Position / interval_ms)")
+
+
 class Playback(BaseModel):
     item_id: str
     session_id: str
@@ -312,6 +320,7 @@ class Playback(BaseModel):
     next: Card | None = Field(None, description="Nächste Folge")
     intro: Intro | None = Field(None, description="Intro der Folge, falls erkannt: dazwischen „Intro überspringen“ anbieten, Sprung auf end_ms")
     outro: Outro | None = Field(None, description="Abspann der Folge, falls für die Serie eingestellt; sonst gilt der Standard der Oberfläche")
+    trickplay: Trickplay | None = Field(None, description="Vorschaubilder beim Spulen, falls vorhanden")
     report_interval_ms: int = 10_000
     seek_step_ms: int = 10_000
 
