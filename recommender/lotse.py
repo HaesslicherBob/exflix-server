@@ -291,6 +291,12 @@ class Lotse:
         return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "HasPin": bool(p.get("pin")),
                  "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
 
+    def profile_prefs(self, user_id: str) -> dict:
+        """Ton- und Untertitel-Voreinstellung des Profils (aus dem Medienlotsen)."""
+        self.auffrischen()
+        p = next((p for p in self._profile if p["id"] == user_id), None) or {}
+        return {"audio": p.get("audio_sprache") or "", "mode": p.get("untertitel_modus") or "aus", "subtitle": p.get("untertitel_sprache") or "de"}
+
     def pin_pruefen(self, user_id: str, pin: str) -> dict:
         """Fragt den Medienlotsen (der die PIN gespeichert hat und gegen Raten sperrt)."""
         return self._fetch(f"/intern/profil/{user_id}/pin", "POST", {"pin": pin})
