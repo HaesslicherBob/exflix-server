@@ -33,3 +33,6 @@ TRAILER_STREAM_URL = os.environ.get("TRAILER_STREAM_URL", "").strip()
 
 # Bewertung für Anzeige und Sortierung (nur Backend "lotse"): "imdb" (Standard; fehlt sie, gilt die TMDB-Bewertung) oder "tmdb"
 RATING_SOURCE = os.environ.get("RATING_SOURCE", "imdb").strip().lower()
+
+# Ablage der APK-Dateien für die Selbstaktualisierung der TV-App (<App-ID>.apk + <App-ID>.json)
+APP_UPDATE_DIR = os.environ.get("APP_UPDATE_DIR", str(DATA_DIR / "apk"))

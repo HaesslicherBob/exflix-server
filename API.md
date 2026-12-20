@@ -39,6 +39,8 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/downloads` | | `DownloadList` (nur Medienlotse; sonst 501) |
 | POST `/items/{id}/download` | | `DownloadStarted`: Film oder Folge auf den Server laden |
 | POST `/downloads/{id}/{action}` | `action` = pause, weiter, sofort, entfernen | `{"ok": true}` |
+| GET `/app/update` | `app` = App-ID | `version_code`, `version_name`, `notes`, `size`, `sha256`, `url`; 404, wenn keine APK hinterlegt ist (Ordner `APP_UPDATE_DIR`, Standard `<Daten>/apk`, Dateien `<App-ID>.apk` und `<App-ID>.json`) |
+| GET `/app/apk/{App-ID}.apk` | | die APK |
 | POST `/playback` | `PlaybackRequest` | `Playback` |
 | POST `/progress` | `ProgressRequest` | `ProgressResult` |
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |
