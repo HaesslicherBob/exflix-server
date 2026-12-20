@@ -262,3 +262,13 @@ def test_merkliste_umschalten_und_anzeigen(client):
     assert d["watchlist_label"] == "Auf die Merkliste"          # der Fake meldet noch eine leere Liste
     assert r.json()["watchlist_label"] in ("Auf die Merkliste", "Von der Merkliste entfernen")
     assert client.get("/api/v1/watchlist", params={"profile_id": U}).json()["message"].startswith("Deine Merkliste ist leer")
+
+
+def test_wiedergabe_nimmt_voreinstellung_des_profils(client, monkeypatch):
+    def spuren(wunsch, **req):
+        monkeypatch.setattr(Lotse, "profile_prefs", lambda self, uid: wunsch)
+        d = client.post("/api/v1/playback", json={"item_id": M, "profile_id": U, **req}).json()
+        return [t["index"] for t in d["audio_tracks"] if t["selected"]], [t["index"] for t in d["subtitle_tracks"] if t["selected"]]
+    assert spuren({"audio": "", "mode": "aus", "subtitle": "de"}) == ([1], [])
+    assert spuren({"audio": "en", "mode": "immer", "subtitle": "de"}) == ([2], [3])
+    assert spuren({"audio": "en", "mode": "immer", "subtitle": "de"}, subtitle_index=-1) == ([1], []), "ausdrückliche Wahl des Geräts gilt"

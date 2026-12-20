@@ -58,7 +58,16 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     for (const b of [nextBtn, versionBtn, tracksBtn]) b.disabled = b.hidden, b.style.display = b.hidden ? "none" : "";
     busy("Wird geladen …");
     attach();
+    const preset = info.subtitle_tracks.find((t) => t.selected && t.url);   // Voreinstellung des Profils
+    if (preset) showTrack(preset);
     draw();
+  }
+
+  function showTrack(track) {
+    const el = h("track", { kind: "subtitles", label: track.label, src: track.url, default: true });
+    el.onerror = () => toast("Untertitel konnten nicht geladen werden");
+    video.append(el);
+    el.track.mode = "showing";
   }
 
   function attach() {
@@ -182,10 +191,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     video.querySelectorAll("track").forEach((t) => t.remove());
     info.subtitle_tracks.forEach((t) => { t.selected = t === track; });
     if (!track) return;
-    const el = h("track", { kind: "subtitles", label: track.label, src: track.url, default: true });
-    el.onerror = () => toast("Untertitel konnten nicht geladen werden");
-    video.append(el);
-    el.track.mode = "showing";
+    showTrack(track);
   }
 
   // ---- Ereignisse ----------------------------------------------------------

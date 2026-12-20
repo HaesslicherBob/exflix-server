@@ -100,6 +100,47 @@ def device_profile(req: PlaybackRequest) -> dict:
     }
 
 
+_LANG = {"de": "de", "deu": "de", "ger": "de", "german": "de", "deutsch": "de", "en": "en", "eng": "en", "english": "en", "englisch": "en",
+         "fr": "fr", "fra": "fr", "fre": "fr", "french": "fr", "es": "es", "spa": "es", "spanish": "es", "it": "it", "ita": "it", "italian": "it",
+         "ja": "ja", "jpn": "ja", "japanese": "ja", "tr": "tr", "tur": "tr", "turkish": "tr"}
+
+
+def _lang(code: str | None) -> str:
+    c = (code or "").strip().lower()
+    return _LANG.get(c) or _LANG.get(c[:2]) or c
+
+
+def preferred_tracks(src: dict, prefs: dict) -> tuple[int | None, int | None]:
+    """(Tonspur, Untertitel) nach der Voreinstellung des Profils; None = nichts Besonderes (Standardspur, Untertitel aus).
+
+    Ton: die Spur in der Wunschsprache (die mit den meisten Kanälen, kein Kommentar). Untertitel nur als Text (WebVTT),
+    Bildformate bleiben der manuellen Wahl überlassen, weil sie eingebrannt werden müssten.
+    Modi: erzwungen = nur erzwungene Spur; fremdsprachig = zusätzlich eine normale Spur, wenn der Ton nicht in dieser Sprache ist; immer.
+    """
+    audio, subs = streams_of(src, "Audio"), streams_of(src, "Subtitle")
+    want = _lang(prefs.get("audio"))
+    pick = None
+    if want:
+        match = [a for a in audio if _lang(a.get("Language")) == want and "comment" not in (a.get("DisplayTitle") or "").lower()]
+        pick = max(match, key=lambda a: a.get("Channels") or 0, default=None)
+    default = next((a for a in audio if a["Index"] == src.get("DefaultAudioStreamIndex")), audio[0] if audio else None)
+    heard = _lang((pick or default or {}).get("Language"))
+    mode, sub_lang = prefs.get("mode") or "aus", _lang(prefs.get("subtitle") or "de")
+    chosen = None
+    if mode != "aus":
+        text = [s for s in subs if s.get("IsTextSubtitleStream") and _lang(s.get("Language")) == sub_lang]
+        forced = [s for s in text if s.get("IsForced")]
+        normal = [s for s in text if not s.get("IsForced")]
+        if mode == "erzwungen":
+            chosen = (forced or [None])[0]
+        elif mode == "immer" or (mode == "fremdsprachig" and heard != sub_lang):
+            chosen = (normal or forced or [None])[0]
+        else:                                     # fremdsprachig, aber der Ton ist schon in der Sprache: höchstens erzwungene
+            chosen = (forced or [None])[0]
+    audio_index = pick["Index"] if pick and (not default or pick["Index"] != default["Index"]) else None
+    return audio_index, chosen["Index"] if chosen else None
+
+
 def direct_source(req: PlaybackRequest, sources: list[dict]) -> dict | None:
     """Die Fassung, wenn das Gerät sie sicher im Original abspielen kann, sonst None.
 
@@ -181,6 +222,14 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
     playable = [v for v in versions if norm_id(v["Id"]) not in offline]
     if versions and not playable:
         raise Unavailable(f"Dieser Titel liegt nur auf dem NAS, und das {OFFLINE_NOTE}.")
+    prefs = getattr(jf, "profile_prefs", None)
+    if prefs and req.audio_index is None and req.subtitle_index is None and (playable or versions):
+        # Erster Start ohne Wahl des Geräts: Voreinstellung des Profils anwenden
+        wanted = norm_id(req.version_id) if req.version_id else None
+        basis = next((v for v in (playable or versions) if not wanted or norm_id(v["Id"]) == wanted), None)
+        if basis:
+            a, s = preferred_tracks(basis, prefs(uid))
+            req = req.model_copy(update={"audio_index": a, "subtitle_index": s})
     direct = direct_source(req, playable)
     data, src = ({}, direct) if direct else _negotiate(
         jf, req, uid, iid, start_ms, device, [norm_id(v["Id"]) for v in playable])
