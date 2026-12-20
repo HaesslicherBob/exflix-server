@@ -478,3 +478,25 @@ def test_reihen_aus_tmdb_sammlungen():
     assert [x["Name"] for x in lotse.collections("u", minimum=2)["Matrix Filmreihe"]] == ["Alter Film", "Matrix"], "nach Jahr"
     assert lotse.collections("u", minimum=3) == {}
     assert [x["Name"] for x in lotse.similar("u", M)][:1] == ["Alter Film"], "gleiche Reihe zuerst, auch ohne gemeinsames Genre"
+
+
+def test_profilbild_ohne_katalogaenderung_sichtbar():
+    """Ein neu gesetztes Profilbild (oder PIN, Altersgrenze) erreicht Exflix, auch wenn sich der Katalog-Stand nicht ändert."""
+    profile = [{"id": M, "name": "Markus", "bild": None, "pin": False, "admin": True, "max_alter": None}]
+    zeit = [0.0]
+
+    def abruf(pfad, *a, **k):
+        if pfad == "/intern/katalog/stand":
+            return {"stand": "s1"}
+        if pfad == "/intern/profile":
+            return [dict(p) for p in profile]
+        if pfad.startswith("/intern/katalog"):
+            return {"stand": "s1", "weiter": None, "titel": []}
+        raise AssertionError(pfad)
+
+    lotse = Lotse("http://x", "t", fetch=abruf, now=lambda: zeit[0])
+    assert lotse.users()[0]["PrimaryImageTag"] is None
+    profile[0]["bild"] = "u123"
+    assert lotse.users()[0]["PrimaryImageTag"] is None       # innerhalb von 10 s noch die gemerkte Liste
+    zeit[0] += 11
+    assert lotse.users()[0]["PrimaryImageTag"] == "u123"     # Stand unverändert, Bild trotzdem da

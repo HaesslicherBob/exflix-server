@@ -22,6 +22,7 @@ from . import config
 
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
+PROFILE_PRUEFEN = 10  # Sekunden, so alt darf die Profilliste höchstens sein (Bild, PIN, Altersgrenze ändern sich unabhängig vom Katalog-Stand)
 PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erfragt
 SEITEN_PRUEFEN = 1800  # Sekunden, der Katalog-Aufbau liest seine Seiten aus einem Stand (sonst lädt jede Seite alles neu, solange sich der Stand ständig ändert)
 ERLAUBT_MERKEN = 300  # Sekunden, so lange gilt die Liste der erlaubten Titel eines Profils mit Altersgrenze
@@ -84,6 +85,7 @@ class Lotse:
         self._n_serie: dict[str, int] = {}             # Folgen je Serie / je Staffel, damit „gesehen“ ohne Folgenlisten geht
         self._n_staffel: dict[tuple[str, int], int] = {}
         self._profile: list[dict] = []
+        self._profile_zeit: float | None = None
         self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
@@ -133,6 +135,7 @@ class Lotse:
             self._folgen.clear()
             self._ep.clear()
             self._profile = self._fetch("/intern/profile")
+            self._profile_zeit = self._now()
             self._stand = stand
 
     def _aufbauen(self, titel: list[dict]) -> None:
@@ -297,10 +300,23 @@ class Lotse:
 
     # ---- Profile, Bibliotheken ------------------------------------------------
 
-    def users(self) -> list[dict]:
+    def _profile_lesen(self) -> list[dict]:
+        """Profilliste (Bild, PIN, Altersgrenze, Voreinstellungen); höchstens `PROFILE_PRUEFEN` Sekunden alt. Der Katalog-Stand ändert sich
+        bei Profiländerungen nicht, deshalb wird sie unabhängig davon neu gelesen. Ist der Medienlotse kurz weg, bleibt die letzte Liste."""
         self.auffrischen()
+        with self._lock:
+            if self._profile_zeit is None or self._now() - self._profile_zeit >= PROFILE_PRUEFEN:
+                try:
+                    self._profile = self._fetch("/intern/profile")
+                    self._profile_zeit = self._now()
+                except Exception:  # noqa: BLE001 - ohne Medienlotse die letzte bekannte Liste behalten
+                    if not self._profile:
+                        raise
+            return self._profile
+
+    def users(self) -> list[dict]:
         return [{"Id": p["id"], "Name": p["name"], "PrimaryImageTag": p.get("bild") or None, "HasPin": bool(p.get("pin")),
-                 "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile]
+                 "Policy": {"IsAdministrator": bool(p.get("admin")), "MaxParentalAge": p.get("max_alter")}} for p in self._profile_lesen()]
 
     def wuensche(self, user_id: str) -> list[dict]:
         return self._fetch(f"/intern/wuensche?profil={user_id}")["wuensche"]
@@ -324,8 +340,7 @@ class Lotse:
 
     def profile_prefs(self, user_id: str) -> dict:
         """Ton- und Untertitel-Voreinstellung des Profils (aus dem Medienlotsen)."""
-        self.auffrischen()
-        p = next((p for p in self._profile if p["id"] == user_id), None) or {}
+        p = next((p for p in self._profile_lesen() if p["id"] == user_id), None) or {}
         return {"audio": p.get("audio_sprache") or "", "mode": p.get("untertitel_modus") or "aus", "subtitle": p.get("untertitel_sprache") or "de"}
 
     def pin_pruefen(self, user_id: str, pin: str) -> dict:
@@ -343,7 +358,7 @@ class Lotse:
         Scheitert die Abfrage, gibt es keinen Ersatz: lieber ein Fehler als ungefilterte Titel für ein Kind."""
         if not uid:
             return None
-        prof = next((p for p in self._profile if p["id"] == uid), None)
+        prof = next((p for p in self._profile_lesen() if p["id"] == uid), None)
         if prof is None or prof.get("max_alter") is None:
             return None
         z = self._erl.get(uid)
