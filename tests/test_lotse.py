@@ -9,6 +9,8 @@ from recommender.present import card, detail, distinct_sources, is_local_file, s
 M = "1" * 32
 S = "2" * 32
 F1, F2 = "a" * 32, "b" * 32
+ANNA = "4" * 32
+INFO = {"kennung": ANNA, "name": "Anna", "bild": True, "geburtstag": "1980-02-03", "todestag": None, "ort": "Wien, Österreich", "bio": "Leben von Anna"}
 
 
 def fassung(i, label, art="strm", online=True, analyse=None, pfad=None):
@@ -25,13 +27,14 @@ ANALYSE = {"container": "matroska", "dauer": 7200.0, "bitrate": 8_000_000, "brei
 KATALOG = {"stand": "s1", "weiter": None, "titel": [
     {"id": M, "art": "film", "tmdb": 603, "imdb": "tt1", "name": "Matrix", "jahr": 1999, "poster": "/p.jpg", "hinzugefuegt": "2026-12-01T00:00:00+00:00",
      "meta": {"beschreibung": "Text", "genres": ["Action", "SciFi"], "freigabe": "FSK-16", "bewertung": 8.2, "laufzeit_min": 136, "slogan": "Wach auf",
-              "besetzung": [{"name": "Anna", "rolle": "Eva", "bild": None}], "regie": ["Bert"], "studios": ["Studio X"], "datum": "1999-03-31",
+              "besetzung": [{"name": "Anna", "rolle": "Eva", "bild": "/a.jpg", "id": 31, "kennung": ANNA}, {"name": "Ohne Kennung", "rolle": "X", "bild": None}], "regie": ["Bert"], "studios": ["Studio X"], "datum": "1999-03-31",
               "original": "The Matrix"},
      "fassungen": [fassung("c" * 32, "2 Stream", analyse=ANALYSE), fassung("d" * 32, "4 NAS", art="datei", online=False, pfad="/nas/Matrix.mkv")]},
     {"id": "3" * 32, "art": "film", "tmdb": 5, "imdb": None, "name": "Alter Film", "jahr": 1970, "poster": None, "hinzugefuegt": "2026-11-01T00:00:00+00:00",
      "meta": None, "fassungen": [fassung("e" * 32, "2 Stream")]},
     {"id": S, "art": "serie", "tmdb": 9, "imdb": None, "name": "7 vs. Wild", "jahr": 2021, "poster": "/s.jpg", "hinzugefuegt": "2026-12-10T00:00:00+00:00",
-     "meta": {"beschreibung": "Serie", "genres": ["Doku", "Action"], "freigabe": "FSK-12", "status": "Ended"},
+     "meta": {"beschreibung": "Serie", "genres": ["Doku", "Action"], "freigabe": "FSK-12", "status": "Ended",
+              "besetzung": [{"name": "Anna", "rolle": "", "bild": "/a.jpg", "id": 31, "kennung": ANNA}]},
      "staffeln": [{"nr": 1, "name": "Staffel 1", "beschreibung": "S1", "bild": "/s1.jpg"}],
      "folgen": [{"id": F2, "staffel": 1, "folge": 2, "meta": None, "fassungen": [fassung("f" * 32, "2 Stream")]},
                 {"id": F1, "staffel": 1, "folge": 1, "intro": {"von": 62.5, "bis": 82.5}, "outro": {"vor_ende": 45, "weiter_nach": 8}, "meta": {"name": "Teil 1", "beschreibung": "E1", "laufzeit_min": 45, "bild": "/e1.jpg", "datum": "2021-01-02"},
@@ -54,6 +57,10 @@ def lotse():
             return {"stand": "s1", "max_alter": 8, "ids": [S]}
         if pfad.startswith("/intern/nutzerdaten"):
             return {**nutzer, "serien": serien_von(KATALOG, nutzer["daten"])}
+        if pfad.startswith("/intern/person/"):
+            if pfad.endswith(ANNA):
+                return INFO
+            raise OSError("404")
         if pfad.startswith("/intern/wiedergabe"):
             return wiedergabe
         if pfad.startswith("/intern/hls"):
@@ -385,3 +392,43 @@ def test_seiten_fuer_den_katalog_lesen_aus_einem_stand(lotse):
     lotse.series_page(kennung("bibliothek", "Series"), 10, 10)
     lotse.movie_page(kennung("bibliothek", "Movie"), 0, 10)
     assert len(lotse.aufrufe) == vorher, "keine Rückfrage beim Medienlotsen"
+
+
+def test_person_mit_titeln_bild_und_lebenslauf(lotse):
+    assert [p["Id"] for p in lotse.item("0f" * 16, M)["People"]][0] == ANNA and lotse.bild_ziel(ANNA, "Primary") == (ANNA, "person", None)
+    assert lotse.bild_ziel(ANNA, "Backdrop") is None
+    cast = detail(lotse.item("0f" * 16, M), [], None).cast
+    assert (cast[0].id, cast[0].name, cast[0].role, cast[0].image) == (ANNA, "Anna", "Eva", f"/api/v1/img/{ANNA}?type=Primary&tag=p")
+    assert cast[1].image is None, "ohne Kennung kein Bild"
+    p = lotse.person("0f" * 16, ANNA)
+    assert (p["Name"], p["HatBild"], p["Info"]["bio"]) == ("Anna", True, "Leben von Anna")
+    assert [x["Id"] for x in p["Items"]] == [S, M], "neueste zuerst (2021 vor 1999)"
+    assert p["Rollen"] == {M: "Eva"}, "Rolle nur, wo es eine gibt"
+    lotse.person("0f" * 16, ANNA)
+    assert sum(1 for a in lotse.aufrufe if "/intern/person/" in str(a)) == 1, "Lebenslauf wird gemerkt"
+    with pytest.raises(JellyfinError):
+        lotse.person("0f" * 16, "9" * 32)
+
+
+def test_person_zeigt_nur_erlaubte_titel_und_ueberlebt_fehler_beim_lebenslauf(lotse):
+    p = lotse.person("0e" * 16, ANNA)           # Kind (Altersgrenze 8): nur die erlaubte Serie
+    assert [x["Id"] for x in p["Items"]] == [S]
+    heil = lotse._fetch
+
+    def fetch(pfad, *a, **k):
+        if pfad.startswith("/intern/person/"):
+            raise OSError("weg")
+        return heil(pfad, *a, **k)
+    lotse._fetch = fetch
+    lotse._person_info.clear()
+    p = lotse.person("0f" * 16, ANNA)
+    assert p["Info"] == {} and len(p["Items"]) == 2, "ohne Lebenslauf bleiben Name, Bild und Titel"
+
+
+def test_personen_fakten_auf_deutsch():
+    from datetime import date
+    from recommender.present import person_facts
+    heute = date(2026, 12, 20)
+    assert person_facts({"geburtstag": "1980-12-21", "ort": "Wien"}, heute) == ["Geboren: 21. Dezember 1980 in Wien (45 Jahre)"]
+    assert person_facts({"geburtstag": "1930-05-01", "todestag": "2010-04-30"}, heute) == ["Geboren: 1. Mai 1930", "Gestorben: 30. April 2010 (79 Jahre)"]
+    assert person_facts({"ort": "Rom"}, heute) == ["Geboren in Rom"] and person_facts({}, heute) == []

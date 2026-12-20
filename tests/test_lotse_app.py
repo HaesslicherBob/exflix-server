@@ -12,7 +12,7 @@ from recommender.main import create_app
 from recommender.media_lotse import build_router
 from recommender.tmdb import Tmdb
 from tests.lotse_fake import katalog_antwort
-from tests.test_lotse import KATALOG, M, S, F1
+from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1
 
 U = "0f" * 16
 BILDER = []
@@ -57,6 +57,8 @@ class Medienlotse(BaseHTTPRequestHandler):
                  "fehler": None, "sofort": False, "tempo": 5},
                 {"id": 8, "kennung": F1, "name": "Teil 1", "staffel": 1, "folge": 1, "status": "wartet", "geladen": 0, "gesamt": None,
                  "fehler": "wartet auf freie Verbindung", "sofort": False, "tempo": 0}]})
+        if self.path.startswith("/intern/person/"):
+            return self._json(INFO)
         if self.path.startswith("/intern/profile"):
             return self._json([{"id": U, "name": "Markus"}])
         if self.path.startswith("/intern/nutzerdaten"):
@@ -204,3 +206,15 @@ def test_downloads(client):
     assert client.post("/api/v1/downloads/7/pause").json() == {"ok": True}
     assert ("/intern/downloads/7/pause", {}) in Medienlotse.schreib
     assert client.post("/api/v1/downloads/7/loeschen").status_code == 422
+
+
+def test_person_endpunkt(client):
+    r = client.get(f"/api/v1/persons/{ANNA}", params={"profile_id": U})
+    assert r.status_code == 200
+    d = r.json()
+    assert (d["name"], d["biography"], d["image"]) == ("Anna", "Leben von Anna", f"/api/v1/img/{ANNA}?type=Primary&tag=p")
+    assert d["facts"][0].startswith("Geboren: 3. Februar 1980 in Wien, Österreich (") and d["facts"][0].endswith(" Jahre)")
+    assert [(c["title"], c["meta"][0]) for c in d["items"]][1] == ("Matrix", "als Eva")
+    assert client.get(f"/api/v1/persons/{'9' * 32}", params={"profile_id": U}).status_code == 404
+    assert client.get(f"/api/v1/img/{ANNA}", params={"type": "Primary"}).status_code == 200
+    assert any(isinstance(b, str) and b.startswith(f"/img/{ANNA}?type=person") for b in BILDER)

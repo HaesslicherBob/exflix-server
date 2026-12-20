@@ -84,6 +84,8 @@ class Lotse:
         self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
+        self._personen: dict[str, dict] = {}           # Personenkennung -> {name, bild, titel: {Titelkennung: Rolle}} aus den Besetzungen
+        self._person_info: dict[str, tuple[float, dict]] = {}   # Personenkennung -> (Zeit, Lebenslauf vom Medienlotsen)
 
     # ---- Abruf und Aufbau ---------------------------------------------------
 
@@ -134,9 +136,15 @@ class Lotse:
         """Titel und Staffeln aus der schlanken Liste; die Folgen kommen erst bei Bedarf (`_serie_folgen`)."""
         items, ordner, staffeln = {}, {"Movie": [], "Series": []}, {}
         n_serie, n_staffel = {}, {}
+        personen: dict[str, dict] = {}
         for t in titel:
             dto = self._titel(t)
             items[dto["Id"]] = dto
+            for p in (t.get("meta") or {}).get("besetzung") or []:
+                if p.get("kennung"):
+                    e = personen.setdefault(p["kennung"], {"name": p["name"], "bild": False, "titel": {}})
+                    e["bild"] = e["bild"] or bool(p.get("bild"))
+                    e["titel"].setdefault(dto["Id"], p.get("rolle") or None)
             if t["art"] == "film":
                 ordner["Movie"].append(dto["Id"])
                 continue
@@ -156,6 +164,8 @@ class Lotse:
             n_serie[dto["Id"]] = int(t.get("folgen_anzahl") or sum(n_staffel[(dto["Id"], n)] for n in (x["IndexNumber"] for x in sl)))
             dto["ChildCount"] = len(sl)
         self._items, self._folder, self._staffeln, self._n_serie, self._n_staffel = items, ordner, staffeln, n_serie, n_staffel
+        self._personen = personen
+        self._person_info.clear()
 
     # ---- Folgen auf Abruf ------------------------------------------------------
 
@@ -231,7 +241,9 @@ class Lotse:
     def _titel(self, t: dict) -> dict:
         m = t.get("meta") or {}
         film = t["art"] == "film"
-        leute = [{"Id": kennung("person", p["name"]), "Name": p["name"], "Role": p.get("rolle") or None, "Type": "Actor"} for p in m.get("besetzung") or []]
+        # Mit Kennung vom Medienlotsen (TMDB-Person): Bild und Lebenslauf; sonst nur der Name
+        leute = [{"Id": p.get("kennung") or kennung("person", p["name"]), "Name": p["name"], "Role": p.get("rolle") or None, "Type": "Actor",
+                  **({"PrimaryImageTag": "p"} if p.get("kennung") and p.get("bild") else {})} for p in m.get("besetzung") or []]
         leute += [{"Id": kennung("person", n), "Name": n, "Type": "Director"} for n in m.get("regie") or []]
         # Filme melden einen Hintergrund nur, wenn die Metadaten einen Pfad haben (`hintergrund`); sonst fallen Karte und Hero aufs Poster zurück
         dto = {"Id": t["id"], "Name": t["name"], "SortName": t["name"].casefold(), "Type": "Movie" if film else "Series",
@@ -477,6 +489,29 @@ class Lotse:
         gefunden = [x for x in gefunden if x and self._darf(user_id, x)]
         return dict(zip((x["Id"] for x in gefunden), self._mit(user_id, gefunden)))
 
+    def person(self, user_id: str, person_id: str) -> dict:
+        """Eine Person aus den Besetzungen: Name, Lebenslauf (vom Medienlotsen, 1 Stunde gemerkt) und ihre Titel in der Bibliothek,
+        soweit das Profil sie sehen darf, neueste zuerst. `Rollen`: Titelkennung -> Rolle."""
+        from .jellyfin import JellyfinError
+        self.auffrischen()
+        p = self._personen.get(person_id)
+        if p is None:
+            raise JellyfinError(404)
+        erlaubt = self._erlaubt(user_id)
+        ids = [i for i in p["titel"] if erlaubt is None or i in erlaubt]
+        titel = sorted(self._mit(user_id, [self._items[i] for i in ids]), key=lambda x: (-(x.get("ProductionYear") or 0), x["Name"].casefold()))
+        z = self._person_info.get(person_id)
+        if z is None or self._now() - z[0] > 3600:
+            try:
+                info = self._fetch(f"/intern/person/{person_id}") or {}
+            except Exception:  # noqa: BLE001 - ohne Lebenslauf zeigt Exflix trotzdem Name, Bild und Titel
+                info = z[1] if z else {}
+            self._person_info[person_id] = (self._now(), info)
+        else:
+            info = z[1]
+        return {"Id": person_id, "Name": p["name"], "HatBild": p["bild"], "Info": info, "Items": titel,
+                "Rollen": {i: p["titel"][i] for i in ids if p["titel"][i]}}
+
     def seasons(self, user_id: str, series_id: str) -> list[dict]:
         self.auffrischen()
         if (erl := self._erlaubt(user_id)) is not None and series_id not in erl:
@@ -549,6 +584,8 @@ class Lotse:
     def bild_ziel(self, item_id: str, art: str) -> tuple[str, str, int | None] | None:
         """Welches Bild des Medienlotsen zu (Titel, Primary|Backdrop|…) gehört: (Kennung, Art, Staffel) oder None."""
         self.auffrischen()
+        if item_id in self._personen:
+            return (item_id, "person", None) if art == "Primary" and self._personen[item_id]["bild"] else None
         it = self._items.get(item_id) or self._episode(item_id)
         if not it:
             return None

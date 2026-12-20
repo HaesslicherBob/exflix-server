@@ -145,6 +145,16 @@ class Person(BaseModel):
     image: str | None = None
 
 
+class PersonDetail(BaseModel):
+    id: str
+    name: str
+    image: str | None = None
+    biography: str | None = None
+    facts: list[str] = Field(default_factory=list, description='z. B. ["Geboren: 3. Februar 1980 in Wien (45 Jahre)"]')
+    items: list[Card] = Field(default_factory=list, description="Titel dieser Person in der Bibliothek, neueste zuerst; `meta` beginnt mit der Rolle")
+    message: str | None = None
+
+
 class Season(BaseModel):
     id: str
     title: str
