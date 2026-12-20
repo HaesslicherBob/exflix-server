@@ -54,3 +54,21 @@ class Tmdb:
     def recommendations(self, kind: str, tmdb_id: str) -> list[tuple[str, str]]:
         media = "movie" if kind == "Movie" else "tv"
         return self._refs(f"/{media}/{tmdb_id}/recommendations", media, 20)
+
+    def trailer(self, kind: str, tmdb_id: str) -> dict | None:
+        """Bester YouTube-Trailer ({key, name, language}) oder None. Deutsch zuerst, sonst Englisch."""
+        if not self.enabled:
+            return None
+        media = "movie" if kind == "Movie" else "tv"
+        for lang in (self.language, "en-US"):
+            try:
+                results = self._get(f"/{media}/{tmdb_id}/videos", language=lang).get("results") or []
+            except Exception:  # noqa: BLE001 - TMDB ist optional
+                return None
+            videos = [v for v in results if v.get("site") == "YouTube" and v.get("key")
+                      and v.get("type") in ("Trailer", "Teaser")]
+            videos.sort(key=lambda v: (v["type"] != "Trailer", not v.get("official"), -len(str(v.get("published_at") or ""))))
+            if videos:
+                v = videos[0]
+                return {"key": v["key"], "name": v.get("name") or "Trailer", "language": lang}
+        return None

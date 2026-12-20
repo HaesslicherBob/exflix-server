@@ -554,3 +554,56 @@ def test_ts_profile_only_lists_codecs_that_fit():
     caps = ClientCaps(video_codecs=["h264", "hevc", "av1"], hls_container="ts")
     target = device_profile(PlaybackRequest(item_id="a", profile_id="b", client=caps))["TranscodingProfiles"][0]
     assert (target["Container"], target["VideoCodec"]) == ("ts", "h264,hevc")
+
+
+# ---- Trailer ------------------------------------------------------------------
+
+def _tmdb_videos(monkeypatch, antworten):
+    """TMDB nachgebaut: antworten[Sprache] = Trefferliste. Zählt die Abrufe."""
+    abrufe = []
+
+    def get(self, path, **params):
+        abrufe.append((path, params.get("language")))
+        return {"results": antworten.get(params.get("language"), [])}
+
+    monkeypatch.setattr(Tmdb, "enabled", property(lambda s: True))
+    monkeypatch.setattr(Tmdb, "_get", get)
+    return abrufe
+
+
+def test_trailer_standardmaessig_aus(client):
+    assert client.get("/api/v1/status").json()["trailers"] == "off"
+    assert client.get(f"/api/v1/items/{MOVIE}/trailer", params={"profile_id": USER}).status_code == 404
+
+
+def test_trailer_embed_waehlt_deutschen_trailer(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "embed")
+    abrufe = _tmdb_videos(monkeypatch, {"de-DE": [
+        {"site": "Vimeo", "key": "vimeo", "type": "Trailer"},
+        {"site": "YouTube", "key": "teaser1", "type": "Teaser", "official": True},
+        {"site": "YouTube", "key": "dekey", "type": "Trailer", "official": True, "name": "Offizieller Trailer"}]})
+    assert client.get("/api/v1/status").json()["trailers"] == "embed"
+    r = client.get(f"/api/v1/items/{SERIES}/trailer", params={"profile_id": USER}).json()
+    assert r["key"] == "dekey" and r["name"] == "Offizieller Trailer" and r["stream_url"] is None
+    assert r["embed_url"].startswith("https://www.youtube-nocookie.com/embed/dekey")
+    assert abrufe[0][0] == "/tv/7/videos"
+    n = len(abrufe)
+    client.get(f"/api/v1/items/{SERIES}/trailer", params={"profile_id": USER})
+    assert len(abrufe) == n  # zweiter Abruf kommt aus dem Zwischenspeicher
+
+
+def test_trailer_englisch_als_ausweg_und_stream(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "stream")
+    monkeypatch.setattr(config, "TRAILER_STREAM_URL", "http://127.0.0.1:3010/y/{key}")
+    _tmdb_videos(monkeypatch, {"en-US": [{"site": "YouTube", "key": "enkey", "type": "Trailer"}]})
+    r = client.get(f"/api/v1/items/{MOVIE}/trailer", params={"profile_id": USER}).json()
+    assert (r["key"], r["language"], r["stream_url"]) == ("enkey", "en-US", "http://127.0.0.1:3010/y/enkey")
+
+
+def test_trailer_ohne_treffer_ist_404(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "embed")
+    _tmdb_videos(monkeypatch, {})
+    assert client.get(f"/api/v1/items/{TWIN}/trailer", params={"profile_id": USER}).status_code == 404

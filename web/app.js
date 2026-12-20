@@ -2,6 +2,7 @@ import { api, session } from "./api.js";
 import { focus, focusFirst, setBack, setRoot } from "./nav.js";
 import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
+import { trailerButton } from "./trailer.js";
 import { backButton, button, card, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
@@ -222,7 +223,7 @@ function availability(names) {
 // ---- Detail -----------------------------------------------------------------
 async function showDetail(id, fresh) {
   if (current?.name !== "detail") mount("loading", h("section", { class: "screen" }, waiting("")));
-  const d = await api.item(id);
+  const [d, trailer] = await Promise.all([api.item(id), trailerButton(id)]);
   if (!fresh()) return;
   const bg = backdrop(), below = h("div"), eps = h("div");
   bg.show(d.images.backdrop);
@@ -232,7 +233,7 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
-    d.play_item_id && downloadButton(d.play_item_id, fresh), toggle(d, "favorite"), toggle(d, "played"));
+    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), toggle(d, "played"));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),

@@ -25,3 +25,8 @@ REFRESH_INTERVAL = int(os.environ.get("REC_REFRESH_INTERVAL", "600"))
 BACKEND = os.environ.get("EXFLIX_BACKEND", "jellyfin").strip().lower()
 LOTSE_URL = os.environ.get("LOTSE_URL", "").rstrip("/")
 LOTSE_TOKEN = os.environ.get("LOTSE_TOKEN", "").strip()
+
+# Trailer (Standard aus). "embed": YouTube-Einbettung (Web) bzw. YouTube-Link (TV); "stream": zusätzlich eine
+# direkte Stream-Adresse aus TRAILER_STREAM_URL, z. B. "http://192.168.1.x:3010/y/{key}" ({key} = YouTube-Kennung)
+TRAILER_MODE = os.environ.get("TRAILER_MODE", "off").strip().lower()
+TRAILER_STREAM_URL = os.environ.get("TRAILER_STREAM_URL", "").strip()
