@@ -95,7 +95,8 @@ export function liveScreen(navBar, openChannel) {
       h("p", { class: "muted" }, c ? `${c.number ? c.number + "  " : ""}${c.name}` : ""),
       h("h2", {}, p?.title ?? "Keine Programmdaten"),
       p ? h("p", { class: "muted" }, `${sameDay(p.start, nowSec()) ? "" : day(p.start) + " "}${clock(p.start)}–${clock(p.stop)} · ${minutes(Math.round((p.stop - p.start) / 60))}`) : null,
-      p ? h("p", { class: "desc" }, p.description || "Keine Beschreibung.") : null);
+      p ? h("p", { class: "desc" }, p.description || "Keine Beschreibung.") : null,
+      p?.catchup && p.stop <= nowSec() ? h("p", { class: "muted" }, "Im Archiv: OK spielt die Sendung von vorn (ohne Spulen).") : null);
   };
   async function showEpg(id) {
     const c = rows.get(id)?.c, hit = epgCache.get(id);
@@ -118,8 +119,8 @@ export function liveScreen(navBar, openChannel) {
       lastDay = d;
       const running = p.start <= t && t < p.stop;
       const b = h("button", { type: "button", class: `prog${running ? " now" : ""}${p.stop <= t ? " past" : ""}`, "data-key": `p${id}-${p.start}`,
-        onfocus: () => showDetail(p, c), onclick: () => { if (running) openChannel(id); } },
-        h("span", { class: "time" }, `${clock(p.start)}–${clock(p.stop)}`), h("span", { class: "rel" }, relative(p, t)), h("span", { class: "t" }, p.title));
+        onfocus: () => showDetail(p, c), onclick: () => { if (running) openChannel(id); else if (p.catchup) openChannel(id, p.start); } },
+        h("span", { class: "time" }, `${clock(p.start)}–${clock(p.stop)}`), h("span", { class: "rel" }, relative(p, t) + (p.catchup && !running ? " · Archiv" : "")), h("span", { class: "t" }, p.title));
       if (running) current = b;
       nodes.push(b);
     }
@@ -175,7 +176,7 @@ export function liveScreen(navBar, openChannel) {
   return { el, load, close };
 }
 
-export function livePlayer(id, { leave, zap }) {
+export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn einer Sendung aus dem Archiv (Catchup), sonst live
   const video = h("video", { playsinline: true, autoplay: true });
   const title = h("h1"), sub = h("p", { class: "muted" }), msg = h("p", { class: "livemsg", role: "status" });
   const streamBtn = button("Stream wählen", () => openStreams(), { icon: "versions", bare: true, hidden: true, style: { display: "none" } });
@@ -186,7 +187,7 @@ export function livePlayer(id, { leave, zap }) {
   const poke = () => { screen.classList.add("show"); clearTimeout(hide); hide = setTimeout(() => screen.classList.remove("show"), 4000); };
   const step = (d) => {
     const i = shown.indexOf(id);
-    if (i < 0 || shown.length < 2) return false;
+    if (start || i < 0 || shown.length < 2) return false;
     zap(shown[(i + d + shown.length) % shown.length]);
     return true;
   };
@@ -233,10 +234,14 @@ export function livePlayer(id, { leave, zap }) {
     sub.textContent = c.categories.join(" · ");
     if (!window.mpegts || !mpegts.isSupported()) { msg.textContent = "Dieser Browser kann Live-TV nicht abspielen."; return; }
     msg.textContent = "Sender wird geöffnet …";
-    player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: api.liveUrl(id) }, { enableWorker: false, liveBufferLatencyChasing: true, lazyLoad: false });
-    player.on(mpegts.Events.ERROR, () => { msg.textContent = "Der Sender liefert gerade kein Bild."; });
+    player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: start ? api.liveCatchupUrl(id, start) : api.liveUrl(id) },
+      { enableWorker: false, liveBufferLatencyChasing: !start, lazyLoad: false });
+    player.on(mpegts.Events.ERROR, () => { msg.textContent = start ? "Die Sendung ist im Archiv gerade nicht abrufbar (vielleicht ist kein Anbieterplatz frei)." : "Der Sender liefert gerade kein Bild."; });
     video.addEventListener("playing", () => { msg.textContent = ""; }, { once: true });
-    loadStreams();
+    if (start) {
+      api.liveEpg(id).then((e) => { const p = e.programmes.find((x) => x.start === start); if (p) sub.textContent = `Archiv: ${p.title} · ${clock(p.start)}–${clock(p.stop)}`; }).catch(() => {});
+      sub.textContent = "Archiv";
+    } else loadStreams();
     player.attachMediaElement(video);
     player.load();
     player.play().catch(() => { msg.textContent = "Zum Starten antippen."; video.addEventListener("click", () => { video.play(); msg.textContent = ""; }, { once: true }); });

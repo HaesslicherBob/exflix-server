@@ -242,13 +242,14 @@ const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c)
 
 // ---- Live-TV ----------------------------------------------------------------
 async function showLive() {
-  const { el, load, close } = liveScreen(navBar, (id) => go(`#/live/${id}`));
+  const { el, load, close } = liveScreen(navBar, (id, start) => go(start ? `#/live/${id}?start=${start}` : `#/live/${id}`));
   await load();
   mount("live", el, close);
   refocus();
 }
 function showLivePlayer(id) {
-  const p = livePlayer(id, { leave: back, zap: (next) => go(`#/live/${next}`, true) });
+  const start = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("start")) || 0;
+  const p = livePlayer(id, { leave: back, start, zap: (next) => go(`#/live/${next}`, true) });
   mount("liveplayer", p.screen, () => p.close());
   p.open();
   focusFirst();
