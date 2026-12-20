@@ -1,7 +1,7 @@
 // Live-TV: Senderliste mit Kategorien und Suche, Wiedergabe als MPEG-TS (mpegts.js) über das Backend, Hoch/Runter wechselt den Sender.
 import { api, session } from "./api.js";
 import { backButton, button, h, toast, waiting } from "./ui.js";
-import { focus } from "./nav.js";
+import { focus, focusFirst } from "./nav.js";
 
 let data = null, loadedAt = 0, shown = [];   // `shown`: Sender in der Reihenfolge der zuletzt gezeigten Liste (Zapping)
 const state = { category: "", query: "" };
@@ -145,8 +145,10 @@ export function liveScreen(navBar, openChannel) {
 export function livePlayer(id, { leave, zap }) {
   const video = h("video", { playsinline: true, autoplay: true });
   const title = h("h1"), sub = h("p", { class: "muted" }), msg = h("p", { class: "livemsg", role: "status" });
-  const osd = h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), title, sub));
-  const screen = h("section", { class: "screen player show" }, video, msg, osd);
+  const streamBtn = button("Stream wählen", () => openStreams(), { icon: "versions", bare: true, hidden: true, style: { display: "none" } });
+  const osd = h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave), streamBtn), title, sub));
+  const overlay = h("div");
+  const screen = h("section", { class: "screen player show" }, video, msg, osd, overlay);
   let player = null, hide;
   const poke = () => { screen.classList.add("show"); clearTimeout(hide); hide = setTimeout(() => screen.classList.remove("show"), 4000); };
   const step = (d) => {
@@ -155,8 +157,35 @@ export function livePlayer(id, { leave, zap }) {
     zap(shown[(i + d + shown.length) % shown.length]);
     return true;
   };
+  // ---- Stream wählen: die Alternativen des zusammengefassten Senders -----------------
+  let streams = null, opener = null;
+  async function loadStreams() {
+    streams = await api.liveStreams(id).catch(() => null);
+    const many = !!streams && streams.streams.length > 1;
+    streamBtn.hidden = !many; streamBtn.style.display = many ? "" : "none";
+  }
+  async function openStreams() {
+    await loadStreams();
+    if (!streams || streams.streams.length < 2) return;
+    opener = streamBtn;
+    const pick = async (s) => {
+      closeStreams();
+      if (s.id === streams.current) return;
+      msg.textContent = "Stream wird gewechselt …";
+      try { await api.liveSelect(id, s.id); } catch (e) { msg.textContent = ""; return toast(e.message); }
+      setTimeout(() => { if (msg.textContent === "Stream wird gewechselt …") msg.textContent = ""; }, 6000);
+      setTimeout(loadStreams, 3000);
+    };
+    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Stream"),
+      ...streams.streams.map((s) => button(s.disturbed ? `${s.label} – zuletzt gestört` : s.label, () => pick(s),
+        { "aria-pressed": String(s.id === streams.current), "data-autofocus": s.id === streams.current, class: "btn" })),
+      h("p", { class: "muted", style: { marginTop: ".8rem" } }, "Gilt für alle, die diesen Sender gerade sehen.")));
+    focusFirst(); poke();
+  }
+  function closeStreams() { overlay.replaceChildren(); focus(opener || streamBtn); poke(); }
   screen.onKey = (e) => {
     poke();
+    if (overlay.firstChild) return ["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key) ? (closeStreams(), true) : false;   // Menü offen: Hoch/Runter wählen dort, nicht den Sender
     if (["ArrowUp", "ChannelUp", "PageUp"].includes(e.key)) return step(-1) || true;
     if (["ArrowDown", "ChannelDown", "PageDown"].includes(e.key)) return step(1) || true;
     return false;
@@ -174,6 +203,7 @@ export function livePlayer(id, { leave, zap }) {
     player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: api.liveUrl(id) }, { enableWorker: false, liveBufferLatencyChasing: true, lazyLoad: false });
     player.on(mpegts.Events.ERROR, () => { msg.textContent = "Der Sender liefert gerade kein Bild."; });
     video.addEventListener("playing", () => { msg.textContent = ""; }, { once: true });
+    loadStreams();
     player.attachMediaElement(video);
     player.load();
     player.play().catch(() => { msg.textContent = "Zum Starten antippen."; video.addEventListener("click", () => { video.play(); msg.textContent = ""; }, { once: true }); });
