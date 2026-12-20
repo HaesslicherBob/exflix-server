@@ -128,6 +128,8 @@ def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
         names = list(dict.fromkeys(p["Name"] for p in people if p.get("Type") == kind))[:3]
         if names:
             facts.append(f"{label}: {', '.join(names)}")
+    if it.get("Collection"):
+        facts.append(f"Reihe: {it['Collection']}")
     if it.get("OriginalTitle") and it["OriginalTitle"] != base.title:
         facts.append(f"Originaltitel: {it['OriginalTitle']}")
 

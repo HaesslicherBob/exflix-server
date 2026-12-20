@@ -97,6 +97,18 @@ class Recommender:
         return [RowPlan(f"genre_{n + 1}", g, self.index.picks({g: 1}, exclude, CANDIDATES, seed + g), min_items=6)
                 for n, g in enumerate(chosen)]
 
+    def collection_rows(self, user_id: str, seed: str) -> list[RowPlan]:
+        """Eine Reihe pro Tag (täglich wechselnd), die noch nicht ganz gesehen ist: „Reihe: Matrix Filmreihe“ (nur Medienlotse)."""
+        groups = getattr(self.jf, "collections", None)
+        if not groups:
+            return []
+        found = groups(user_id)
+        open_ = sorted(n for n, films in found.items() if not all((f.get("UserData") or {}).get("Played") for f in films))
+        if not open_:
+            return []
+        name = random.Random(seed + "reihe").choice(open_)
+        return [RowPlan.of("reihe", f"Reihe: {name}", found[name])]
+
     def plan(self, user_id: str, recent: list[dict], shared: dict[str, RowPlan],
              allowed_tags: list[str] | None = None) -> list[RowPlan]:
         watched = list(dict.fromkeys(t for t in map(self._title_id, recent) if t))
@@ -110,6 +122,7 @@ class Recommender:
             shared["beliebt"],
             RowPlan.of("merkliste", "Deine Merkliste", self.library.watchlist(user_id, "movies") + self.library.watchlist(user_id, "series")),
             RowPlan.of("favoriten", "Deine Favoriten", self.library.favorites(user_id, "movies") + self.library.favorites(user_id, "series")),
+            *self.collection_rows(user_id, seed),
             *self.genre_rows(seed, seen),
             RowPlan("entdecken", "Zum Entdecken", random.sample(list(self.index.by_id), min(CANDIDATES, len(self.index.by_id)))),
         ]

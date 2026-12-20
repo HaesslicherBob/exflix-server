@@ -254,7 +254,7 @@ class Lotse:
         dto = {"Id": t["id"], "Name": t["name"], "SortName": t["name"].casefold(), "Type": "Movie" if film else "Series",
                "ProductionYear": t.get("jahr"), "Overview": m.get("beschreibung") or None, "Genres": m.get("genres") or [],
                "OfficialRating": m.get("freigabe") or None, "CommunityRating": note, "RatingSource": quelle, "OriginalTitle": m.get("original") or None,
-               "Taglines": [m["slogan"]] if m.get("slogan") else [], "People": leute, "Studios": [{"Name": s} for s in m.get("studios") or []],
+               "Taglines": [m["slogan"]] if m.get("slogan") else [], "People": leute, "Studios": [{"Name": s} for s in m.get("studios") or []], "Collection": m.get("sammlung") or None,
                "ProviderIds": {k: str(v) for k, v in (("Tmdb", t.get("tmdb")), ("Imdb", t.get("imdb"))) if v},
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),
                "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")) if film else None,
@@ -381,7 +381,9 @@ class Lotse:
         def menge(name):
             w = p.get(name)
             return {s for s in ((w if isinstance(w, list) else str(w).replace("|", ",").split(",")) if w else []) if s != ""}
-        genres, jahre, freigaben, studios, tags = (menge(n) for n in ("genres", "years", "officialratings", "studios", "tags"))
+        genres, jahre, freigaben, studios, tags, reihen = (menge(n) for n in ("genres", "years", "officialratings", "studios", "tags", "collections"))
+        if reihen:
+            liste = [x for x in liste if x.get("Collection") in reihen]
         if genres:
             liste = [x for x in liste if genres & set(x["Genres"])]
         if jahre:
@@ -504,6 +506,23 @@ class Lotse:
         low = (text or "").casefold()
         return sorted(n for n in namen if low in n.casefold())[:limit]
 
+    def collection_names(self, user_id: str, folder: str, item_type: str, text: str | None, limit: int = 40) -> list[str]:
+        """Reihen (TMDB-Sammlungen), von denen das Profil mindestens einen Titel sehen darf."""
+        namen = {x["Collection"] for x in self._treffer({"parentid": folder, "includeitemtypes": item_type, "_alter": user_id}) if x.get("Collection")}
+        low = (text or "").casefold()
+        return sorted(n for n in namen if low in n.casefold())[:limit]
+
+    def collections(self, user_id: str, minimum: int = 3) -> dict[str, list[dict]]:
+        """Reihen mit mindestens `minimum` Titeln in der Bibliothek, die das Profil sehen darf: Name -> Filme (nach Jahr)."""
+        self.auffrischen()
+        erl = self._erlaubt(user_id)
+        gruppen: dict[str, list[dict]] = {}
+        for i in self._folder["Movie"]:
+            x = self._items[i]
+            if x.get("Collection") and (erl is None or x["Id"] in erl):
+                gruppen.setdefault(x["Collection"], []).append(x)
+        return {n: sorted(v, key=lambda x: (x.get("ProductionYear") or 0, x["Name"])) for n, v in gruppen.items() if len(v) >= minimum}
+
     def _darf(self, uid: str | None, it: dict) -> bool:
         erlaubt = self._erlaubt(uid)
         return erlaubt is None or (it.get("SeriesId") or it["Id"]) in erlaubt
@@ -599,7 +618,9 @@ class Lotse:
         if not it or not it["Genres"]:
             return []
         eigene = set(it["Genres"])
-        kand = [(len(eigene & set(x["Genres"])), x) for i in self._folder[it["Type"]] if i != item_id for x in [self._items[i]]]
+        # Dieselbe Reihe zuerst: mehr als jede Genre-Übereinstimmung
+        kand = [(len(eigene & set(x["Genres"])) + (100 if it.get("Collection") and x.get("Collection") == it["Collection"] else 0), x)
+                for i in self._folder[it["Type"]] if i != item_id for x in [self._items[i]]]
         erl = self._erlaubt(user_id)
         return self._mit(user_id, [x for n, x in sorted(((n, x) for n, x in kand if erl is None or x["Id"] in erl), key=lambda k: -k[0])[:limit] if n])
 

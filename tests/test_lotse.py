@@ -462,3 +462,19 @@ def test_imdb_bewertung_vor_tmdb(lotse, monkeypatch):
     monkeypatch.setattr(config, "RATING_SOURCE", "imdb")
     lotse.auffrischen(erzwingen=True)
     assert lotse.item("u", M)["RatingSource"] == "tmdb", "ohne IMDb-Note gilt die TMDB-Note"
+
+
+def test_reihen_aus_tmdb_sammlungen():
+    import copy
+    kat = copy.deepcopy(KATALOG)
+    kat["titel"][0]["meta"]["sammlung"] = "Matrix Filmreihe"
+    kat["titel"][1]["meta"] = {"sammlung": "Matrix Filmreihe", "genres": ["Action"]}
+    lotse = Lotse("http://y", "t", lambda p, m="GET", b=None: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile")
+                  else {"daten": {}, "favoriten": [], "serien": {}} if "nutzerdaten" in p else katalog_antwort(p, kat, m, b), now=lambda: 0.0)
+    film = kennung("bibliothek", "Movie")
+    assert lotse.collection_names("u", film, "Movie", "matrix") == ["Matrix Filmreihe"]
+    assert lotse.collection_names("u", film, "Movie", "xyz") == []
+    assert sorted([x["Name"] for x in lotse.query(userId="u", includeItemTypes="Movie", collections="Matrix Filmreihe")[0]]) == ["Alter Film", "Matrix"]
+    assert [x["Name"] for x in lotse.collections("u", minimum=2)["Matrix Filmreihe"]] == ["Alter Film", "Matrix"], "nach Jahr"
+    assert lotse.collections("u", minimum=3) == {}
+    assert [x["Name"] for x in lotse.similar("u", M)][:1] == ["Alter Film"], "gleiche Reihe zuerst, auch ohne gemeinsames Genre"
