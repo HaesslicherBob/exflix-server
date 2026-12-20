@@ -51,5 +51,5 @@ Für den lokalen Start muss `data/index_raw.json` vorhanden sein (aus CT 106, `/
 
 ## Umgebungsvariablen
 
-`APP_NAME` (`Exflix`, einzige Stelle für den Namen), `JELLYFIN_URL`, `JELLYFIN_API_KEY` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`), `TRAILER_MODE` (`off` Standard, `embed` = YouTube-Einbettung, `stream` = zusätzlich `TRAILER_STREAM_URL` mit `{key}`; braucht `TMDB_API_KEY`),
+`APP_NAME` (`Exflix`, einzige Stelle für den Namen), `JELLYFIN_URL`, `JELLYFIN_API_KEY` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`), `RATING_SOURCE` (`imdb` Standard, sonst `tmdb`; nur mit Medienlotse: Bewertung für Anzeige „IMDb 8,7“, Sortierung und Filter, fehlt die IMDb-Note, gilt TMDB), `TRAILER_MODE` (`off` Standard, `embed` = YouTube-Einbettung, `stream` = zusätzlich `TRAILER_STREAM_URL` mit `{key}`; braucht `TMDB_API_KEY`),
 `REC_INDEX`, `REC_DATA`, `REC_REFRESH_INTERVAL` (600 Sekunden)

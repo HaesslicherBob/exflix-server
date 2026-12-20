@@ -18,6 +18,8 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable
 
+from . import config
+
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
 PRUEFEN = 30  # Sekunden, höchstens so oft wird der Stand beim Medienlotsen erfragt
@@ -241,6 +243,8 @@ class Lotse:
     def _titel(self, t: dict) -> dict:
         m = t.get("meta") or {}
         film = t["art"] == "film"
+        imdb = m.get("imdb_bewertung") if config.RATING_SOURCE != "tmdb" else None
+        note, quelle = (imdb, "imdb") if imdb else (m.get("bewertung"), "tmdb" if m.get("bewertung") else None)
         # Mit Kennung vom Medienlotsen (TMDB-Person): Bild und Lebenslauf; sonst nur der Name
         leute = [{"Id": p.get("kennung") or kennung("person", p["name"]), "Name": p["name"], "Role": p.get("rolle") or None, "Type": "Actor",
                   **({"PrimaryImageTag": "p"} if p.get("kennung") and p.get("bild") else {})} for p in m.get("besetzung") or []]
@@ -248,7 +252,7 @@ class Lotse:
         # Filme melden einen Hintergrund nur, wenn die Metadaten einen Pfad haben (`hintergrund`); sonst fallen Karte und Hero aufs Poster zurück
         dto = {"Id": t["id"], "Name": t["name"], "SortName": t["name"].casefold(), "Type": "Movie" if film else "Series",
                "ProductionYear": t.get("jahr"), "Overview": m.get("beschreibung") or None, "Genres": m.get("genres") or [],
-               "OfficialRating": m.get("freigabe") or None, "CommunityRating": m.get("bewertung"), "OriginalTitle": m.get("original") or None,
+               "OfficialRating": m.get("freigabe") or None, "CommunityRating": note, "RatingSource": quelle, "OriginalTitle": m.get("original") or None,
                "Taglines": [m["slogan"]] if m.get("slogan") else [], "People": leute, "Studios": [{"Name": s} for s in m.get("studios") or []],
                "ProviderIds": {k: str(v) for k, v in (("Tmdb", t.get("tmdb")), ("Imdb", t.get("imdb"))) if v},
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),

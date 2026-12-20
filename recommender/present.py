@@ -91,7 +91,7 @@ def card(it: dict, in_season: bool = False) -> Card:
     if age:
         meta.append(age)
     if it.get("CommunityRating"):
-        meta.append("★ " + f"{it['CommunityRating']:.1f}".replace(".", ","))
+        meta.append(("IMDb " if it.get("RatingSource") == "imdb" else "★ ") + f"{it['CommunityRating']:.1f}".replace(".", ","))
 
     progress = progress_text = None
     if position and kind != "series":

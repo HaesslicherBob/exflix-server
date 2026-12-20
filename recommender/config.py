@@ -30,3 +30,6 @@ LOTSE_TOKEN = os.environ.get("LOTSE_TOKEN", "").strip()
 # direkte Stream-Adresse aus TRAILER_STREAM_URL, z. B. "http://192.168.1.x:3010/y/{key}" ({key} = YouTube-Kennung)
 TRAILER_MODE = os.environ.get("TRAILER_MODE", "off").strip().lower()
 TRAILER_STREAM_URL = os.environ.get("TRAILER_STREAM_URL", "").strip()
+
+# Bewertung für Anzeige und Sortierung (nur Backend "lotse"): "imdb" (Standard; fehlt sie, gilt die TMDB-Bewertung) oder "tmdb"
+RATING_SOURCE = os.environ.get("RATING_SOURCE", "imdb").strip().lower()
