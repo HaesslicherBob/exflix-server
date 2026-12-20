@@ -158,7 +158,7 @@ def profile(index: int, user: dict) -> Profile:
     uid, tag = norm_id(user["Id"]), user.get("PrimaryImageTag")
     return Profile(id=uid, name=user["Name"], initial=user["Name"][:1].upper(),
                    color=COLORS[index % len(COLORS)],
-                   avatar=f"/api/v1/avatar/{uid}?tag={tag}" if tag else None)
+                   avatar=f"/api/v1/avatar/{uid}?tag={tag}" if tag else None, pin=bool(user.get("HasPin")))
 
 
 # ---- Fassungen eines Titels ----------------------------------------------------

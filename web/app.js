@@ -79,8 +79,27 @@ async function showProfiles(fresh) {
   if (!fresh()) return;
   mount("profiles", h("section", { class: "screen center profiles" }, h("h1", {}, "Wer schaut?"),
     h("div", { class: "list", "data-nav": "x" }, list.map((p) => h("button", {
-      type: "button", class: "profile", "data-autofocus": p.id === session.profile?.id, onclick: () => choose(p) },
+      type: "button", class: "profile", "data-autofocus": p.id === session.profile?.id, onclick: () => (p.pin && p.id !== session.profile?.id ? askPin(p) : choose(p)) },
       h("span", { style: { background: p.color } }, p.avatar ? h("img", { src: p.avatar, alt: "" }) : p.initial), p.name)))));
+  focusFirst();
+}
+// Wechsel in ein PIN-Profil: erst die PIN, die der Server prüft (und nach Fehlversuchen sperrt).
+function askPin(p) {
+  const field = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: 32, "aria-label": `PIN für ${p.name}`, "data-autofocus": true });
+  const msg = h("p", { class: "pin-msg", role: "alert" });
+  const submit = async () => {
+    if (!field.value) return;
+    try {
+      const r = await api.checkPin(p.id, field.value);
+      if (r.ok) return choose(p);
+      msg.textContent = r.message || "Falsche PIN.";
+    } catch (e) { msg.textContent = e.message; }
+    field.value = "";
+    focus(field);
+  };
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+  mount("profiles", h("section", { class: "screen center profiles pin" }, h("h1", {}, `PIN für ${p.name}`), field, msg,
+    h("div", { class: "pin-actions", "data-nav": "x" }, button("Weiter", submit, { "data-key": "pin-ok" }), button("Abbrechen", () => showProfiles(() => true), { "data-key": "pin-cancel" }))));
   focusFirst();
 }
 function choose(p) {

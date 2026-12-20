@@ -25,6 +25,7 @@ const pid = () => "profile_id=" + session.profile.id;
 
 export const api = {
   profiles: () => call("/profiles"),
+  checkPin: (id, pin) => post(`/profiles/${id}/pin`, { pin }),
   home: () => after(`/home?${pid()}`),
   item: (id) => after(`/items/${id}?${pid()}`),
   person: (id) => call(`/persons/${id}?${pid()}`),

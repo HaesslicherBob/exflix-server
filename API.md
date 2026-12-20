@@ -22,7 +22,8 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 
 | Methode und Pfad | Parameter | Antwort |
 |---|---|---|
-| GET `/profiles` | | `Profile[]` |
+| GET `/profiles` | | `Profile[]` (`pin` = geschützt) |
+| POST `/profiles/{id}/pin` | `{"pin"}` | `PinResult` (`ok`, `wait_s`, `message`): prüft die PIN beim Wechsel in ein Profil; nach 5 Fehlversuchen sperrt der Medienlotse 30 s, dann doppelt so lang. Kein Login: die PIN schützt nur den Wechsel |
 | GET `/home` | `profile_id` | `Home` |
 | GET `/items/{id}` | `profile_id` | `Detail` |
 | GET `/items/{id}/similar` | `profile_id` | `ItemList` |

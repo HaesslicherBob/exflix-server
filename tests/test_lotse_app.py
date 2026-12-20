@@ -69,7 +69,7 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.startswith("/intern/person/"):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
-            return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None}])
+            return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None, "pin": True}])
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
         if self.path.startswith("/intern/wiedergabe"):
@@ -103,6 +103,8 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path == f"/intern/profil/{'2' * 32}/pin":
+            return self._json({"ok": body["pin"] == "1234", "warten": 30 if body["pin"] == "gesperrt" else 0})
         if self.path == "/intern/downloads":
             Medienlotse.schreib.append((self.path, body))
             if body["kennung"] == "0" * 32:
@@ -237,3 +239,15 @@ def test_profilbild_geht_durch(client):
     assert BILDER[-1] == f"/intern/profil/{U}/bild"
     assert client.get(f"/api/v1/avatar/{'2' * 32}").status_code == 404
     assert client.get("/api/v1/avatar/nix").status_code == 400
+
+
+def test_profil_pin(client):
+    profile = {p["name"]: p for p in client.get("/api/v1/profiles").json()}
+    assert profile["Luke"]["pin"] is True and profile["Markus"]["pin"] is False
+    luke = "2" * 32
+    assert client.post(f"/api/v1/profiles/{luke}/pin", json={"pin": "1234"}).json() == {"ok": True, "wait_s": 0, "message": None}
+    falsch = client.post(f"/api/v1/profiles/{luke}/pin", json={"pin": "0"}).json()
+    assert falsch["ok"] is False and falsch["message"] == "Falsche PIN."
+    gesperrt = client.post(f"/api/v1/profiles/{luke}/pin", json={"pin": "gesperrt"}).json()
+    assert gesperrt["wait_s"] == 30 and "30 Sekunden" in gesperrt["message"]
+    assert client.post(f"/api/v1/profiles/{'9' * 32}/pin", json={"pin": "1"}).status_code == 404
