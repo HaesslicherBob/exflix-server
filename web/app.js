@@ -63,6 +63,7 @@ async function render() {
     if (page === "spielen" && id) return showPlayer(id);
     if (page === "suche") return showSearch();
     if (page === "favoriten") return await showFavorites(fresh);
+    if (page === "merkliste") return await showFavorites(fresh, "watchlist", "Merkliste");
     const kind = KINDS[page];
     if (kind && id === "alle") return await showLibrary(kind, shared, fresh);
     return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
@@ -113,7 +114,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Favoriten", "#/favoriten", "heart"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Favoriten", "#/favoriten", "heart"], ["watchlist", "Merkliste", "#/merkliste", "bookmark"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
@@ -222,14 +223,14 @@ function buildStart(slot, data) {
 const signature = (d) => JSON.stringify(d.rows.map((r) => [r.id, r.items.map((c) => [c.id, c.progress, c.played, c.badge])]));
 
 // ---- Favoriten --------------------------------------------------------------
-async function showFavorites(fresh) {
-  if (current?.name !== "favorites") mount("loading", h("section", { class: "screen" }, waiting("")));
-  const d = await api.favorites();
+async function showFavorites(fresh, name = "favorites", heading = "Favoriten") {
+  if (current?.name !== name) mount("loading", h("section", { class: "screen" }, waiting("")));
+  const d = await api[name]();
   if (!fresh()) return;
-  const el = h("section", { class: "screen favorites scroll" }, navBar("favorites"), h("div", { class: "head" }, h("h1", {}, "Favoriten")),
+  const el = h("section", { class: "screen favorites scroll" }, navBar(name), h("div", { class: "head" }, h("h1", {}, heading)),
     d.message && h("p", { class: "note" }, d.message),
     d.rows.map((r) => [h("h2", { class: "note" }, r.title), h("div", { class: "grid posters", "data-nav": "grid" }, r.items.map((c) => poster(c, () => open(c))))]).flat());
-  mount("favorites", el);
+  mount(name, el);
   refocus();
 }
 
@@ -253,7 +254,7 @@ async function showDetail(id, fresh) {
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
-    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), toggle(d, "played"));
+    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -330,7 +331,7 @@ function versionPicker(list, chosen, onPick) {
   return h("div", { class: "versions" }, h("h2", { class: "note" }, "Fassung"), h("div", { class: "seasons", "data-nav": "x" }, buttons), info);
 }
 
-const flagIcon = (d, flag) => ({ favorite: "heart", played: "check" })[flag] + (d[flag] ? "Full" : "");
+const flagIcon = (d, flag) => ({ favorite: "heart", played: "check", watchlist: "bookmark" })[flag] + (d[flag] ? "Full" : "");
 // Download neben „Abspielen“: lädt die Datei auf den Server (Medienlotse); Status kommt fertig formuliert vom Server.
 function downloadButton(itemId, fresh) {
   let state = null, timer = null;

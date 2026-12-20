@@ -74,16 +74,19 @@ class Service:
         log.info("Startseiten erneuert in %.1f s", time.monotonic() - started)
 
     def refresh_favorites(self, uid: str) -> None:
-        items = self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")
+        """Favoriten- und Merklisten-Zeile der Startseite neu lesen."""
+        lists = {"favoriten": ("Deine Favoriten", self.library.favorites(uid, "movies") + self.library.favorites(uid, "series")),
+                 "merkliste": ("Deine Merkliste", self.library.watchlist(uid, "movies") + self.library.watchlist(uid, "series"))}
         with self._lock:
             home = self.homes.get(uid)
             if not home:
                 return
-            rows = [r for r in home.rows if r.id != "favoriten"]
-            if items:
-                rows.append(Row(id="favoriten", title="Deine Favoriten", items=[card(i) for i in items[:ROW_LENGTH]]))
+            rows = [r for r in home.rows if r.id not in lists]
+            for row_id, (title, items) in lists.items():
+                if items:
+                    rows.append(Row(id=row_id, title=title, items=[card(i) for i in items[:ROW_LENGTH]]))
+                self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for i in items}}
             self.homes[uid] = home.model_copy(update={"rows": rows})
-            self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for i in items}}
 
     def mark(self, uid: str, item_id: str, **flags: bool) -> None:
         """Gemerkte Karten sofort anpassen, ohne alles neu zu laden."""

@@ -34,6 +34,7 @@ export const api = {
   search: (q) => call(`/search?q=${encodeURIComponent(q)}&${pid()}`),
   browse: (kind, genre) => after(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
   favorites: () => call(`/favorites?${pid()}`),
+  watchlist: () => call(`/watchlist?${pid()}`),
   options: (kind, library) => call(`/library/${kind}/options?${pid()}${library ? "&library_id=" + library : ""}`),
   findOptions: (kind, filter, q, library) =>
     call(`/library/${kind}/options/${filter}?${pid()}&q=${encodeURIComponent(q)}${library ? "&library_id=" + library : ""}`),

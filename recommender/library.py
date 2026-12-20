@@ -181,6 +181,11 @@ class Library:
     def favorites(self, uid: str, kind: str, limit: int = 200) -> list[dict]:
         return self._everywhere(uid, kind, filters="IsFavorite", sortBy="SortName", Limit=limit)
 
+    def watchlist(self, uid: str, kind: str, limit: int = 200) -> list[dict]:
+        if not getattr(self.jf, "hat_merkliste", False):
+            return []
+        return self._everywhere(uid, kind, filters="IsWatchlist", sortBy="SortName", Limit=limit)
+
     def continue_watching(self, uid: str, kind: str | None = None) -> list[dict]:
         """Angefangene Titel und nächste Folgen, zuletzt Gesehenes zuerst, je Serie ein Eintrag.
 
