@@ -1,8 +1,10 @@
 """FastAPI-Server: API v1, die alten Endpunkte der TV-App v0.1.x und die Weboberfläche."""
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import urllib.error
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
@@ -134,6 +136,46 @@ def create_app(jf: Jellyfin, index: Index, tmdb: Tmdb, refresh_interval: int = 6
         offline = availability.offline_ids(norm_id(playing["Id"]), sources)
         out.versions = describe_versions(sources, offline, default_version(sources, offline))
         return out
+
+    def lotse_downloads():
+        if not hasattr(jf, "downloads"):
+            raise NichtUmgesetzt("Downloads gibt es nur mit dem Medienlotsen")
+        return jf
+
+    def download_text(d: dict) -> tuple[float | None, str]:
+        fortschritt = d["geladen"] / d["gesamt"] if d.get("gesamt") else None
+        status = d["status"]
+        if status == "lädt":
+            return fortschritt, f"Lädt {round(fortschritt * 100)} %" if fortschritt is not None else "Lädt"
+        if status == "fertig":
+            return 1.0, "Lokal gespeichert"
+        if status == "fehler":
+            return fortschritt, f"Fehler: {d['fehler']}" if d.get("fehler") else "Fehler"
+        return fortschritt, "Pausiert" if status == "pausiert" else "Wartet" + (f" ({d['fehler']})" if d.get("fehler") else "")
+
+    @v1.get("/downloads", tags=["Downloads"])
+    def downloads() -> m.DownloadList:
+        roh = lotse_downloads().downloads()
+        return m.DownloadList(ready=bool(roh["bereit"]), items=[
+            m.Download(id=d["id"], item_id=d["kennung"], title=d["name"], status=d["status"],
+                       progress=(t := download_text(d))[0], text=t[1]) for d in roh["liste"]])
+
+    @v1.post("/items/{id}/download", tags=["Downloads"])
+    def download_start(id: str) -> m.DownloadStarted:
+        try:
+            return m.DownloadStarted(count=lotse_downloads().download_neu(item_id(id)))
+        except urllib.error.HTTPError as e:
+            try:
+                text = json.loads(e.read()).get("detail")
+            except (ValueError, AttributeError):
+                text = None
+            raise HTTPException(e.code if e.code in (400, 404) else 502,
+                                text if isinstance(text, str) else "Der Download konnte nicht gestartet werden") from e
+
+    @v1.post("/downloads/{download_id}/{action}", tags=["Downloads"])
+    def download_control(download_id: int, action: Literal["pause", "weiter", "sofort", "entfernen"]) -> dict:
+        lotse_downloads().download_steuern(download_id, action)
+        return {"ok": True}
 
     @v1.get("/items/{id}/similar", tags=["Titel"])
     def similar(id: str, profile_id: str) -> m.ItemList:

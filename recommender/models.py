@@ -113,6 +113,24 @@ class FlagRequest(BaseModel):
     on: bool
 
 
+class Download(BaseModel):
+    id: int
+    item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
+    title: str
+    status: str = Field(description="wartet | lädt | pausiert | fehler | fertig")
+    progress: float | None = Field(None, description="0–1 oder null")
+    text: str = Field(description="Fertiger Text, z. B. „Lädt 42 %“")
+
+
+class DownloadList(BaseModel):
+    ready: bool = Field(description="false, solange der Medienlotse keinen Download-Ordner hat")
+    items: list[Download]
+
+
+class DownloadStarted(BaseModel):
+    count: int = Field(description="Neu eingereihte Downloads; 0, wenn der Titel schon lokal oder eingereiht ist")
+
+
 class Flags(BaseModel):
     favorite: bool
     favorite_label: str = Field(description="Beschriftung des Knopfs zum Umschalten")
