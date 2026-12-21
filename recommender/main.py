@@ -28,7 +28,7 @@ from .playback import Availability, Unavailable, default_version, describe_versi
 from .present import card, detail, distinct_sources, flags, person_detail, profile
 from .recommender import Recommender
 from .service import Service
-from .tmdb import Tmdb
+from .tmdb import Tmdb, valid_youtube_key
 from . import zugang as z
 
 if TYPE_CHECKING:
@@ -214,6 +214,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         if not found:
             raise HTTPException(404, "Kein Trailer gefunden")
         key = found["key"]
+        if not valid_youtube_key(key):
+            raise HTTPException(404, "Kein Trailer gefunden")
         return m.Trailer(key=key, name=found["name"], language=found["language"],
                          embed_url=f"https://www.youtube-nocookie.com/embed/{key}?autoplay=1&rel=0",
                          watch_url=f"https://www.youtube.com/watch?v={key}",

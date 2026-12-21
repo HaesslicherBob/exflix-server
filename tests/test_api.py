@@ -126,3 +126,10 @@ def test_ts_profile_only_lists_codecs_that_fit():
     caps = ClientCaps(video_codecs=["h264", "hevc", "av1"], hls_container="ts")
     target = device_profile(PlaybackRequest(item_id="a", profile_id="b", client=caps))["TranscodingProfiles"][0]
     assert (target["Container"], target["VideoCodec"]) == ("ts", "h264,hevc")
+
+
+def test_trailerkennung_nur_youtube_zeichen():
+    from recommender.tmdb import valid_youtube_key
+    assert valid_youtube_key("dQw4w9WgXcQ") and valid_youtube_key("a_b-c12345")
+    for bad in ("", "abc", "x" * 33, "a/../b", "a?b=c&d", "http://x", "abc def", None, 5):
+        assert not valid_youtube_key(bad), bad
