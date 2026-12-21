@@ -391,9 +391,30 @@ class Lotse:
         p = next((p for p in self._profile_lesen() if p["id"] == user_id), None) or {}
         return {"audio": p.get("audio_sprache") or "", "mode": p.get("untertitel_modus") or "aus", "subtitle": p.get("untertitel_sprache") or "de"}
 
-    def pin_pruefen(self, user_id: str, pin: str) -> dict:
-        """Fragt den Medienlotsen (der die PIN gespeichert hat und gegen Raten sperrt)."""
-        return self._fetch(f"/intern/profil/{user_id}/pin", "POST", {"pin": pin})
+    def pin_pruefen(self, user_id: str, pin: str, geraet: str = "") -> dict:
+        """Fragt den Medienlotsen (der die PIN gespeichert hat und gegen Raten sperrt). Bei richtiger PIN gilt das Profil für `geraet` als freigeschaltet."""
+        return self._fetch(f"/intern/profil/{user_id}/pin", "POST", {"pin": pin, "geraet": geraet})
+
+    def profil_sperren(self, user_id: str, geraet: str) -> None:
+        """Das Profil auf diesem Gerät wieder mit der PIN schützen."""
+        self._fetch(f"/intern/profil/{user_id}/sperren", "POST", {"geraet": geraet})
+
+    # ---- Geräte-Zugang (Medienlotse: /intern/geraete) ------------------------
+
+    def geraet_anfrage(self, name: str, herkunft: str) -> dict:
+        return self._fetch("/intern/geraete/anfrage", "POST", {"name": name, "herkunft": herkunft})
+
+    def geraet_abfrage(self, geheim: str) -> dict:
+        return self._fetch("/intern/geraete/abfrage", "POST", {"geheim": geheim})
+
+    def geraet_pruefen(self, token: str) -> dict | None:
+        """Gerät zum Schlüssel (`id`, `name`, `sichtbar`, `zugriff`) oder None, wenn der Schlüssel nicht (mehr) gilt."""
+        try:
+            return self._fetch("/intern/geraete/pruefen", "POST", {"token": token})
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                return None
+            raise
 
     def folders(self) -> list[dict]:
         self.auffrischen()

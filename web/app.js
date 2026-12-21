@@ -82,9 +82,38 @@ async function render() {
     return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
   } catch (e) {
     if (!fresh()) return;
+    if (e && e.status === 401 && e.device) return showDevice(fresh);          // dieses Gerät ist (noch) nicht freigegeben
+    if (e && e.status === 423) { session.profile = null; localStorage.removeItem("kino.profil"); return go("#/profil", true); }   // PIN dieses Profils fehlt
     { const f = friendly(e); mount("error", message(f.text, [button("Erneut versuchen", render, { icon: "restart" }), button("Zur Startseite", () => go("#/", true), { icon: "home" })], f.hint)); }
     focusFirst();
   }
+}
+
+// ---- Gerät freigeben ----------------------------------------------------------
+// Der Browser zeigt einen Code, ein Administrator gibt ihn im Medienlotsen frei („Geräte“). Getippt wird hier nichts.
+let deviceTimer = 0;
+async function showDevice(fresh) {
+  clearTimeout(deviceTimer);
+  const codeBox = h("p", { class: "device-code", "aria-live": "polite" }, "…");
+  const info = h("p", { class: "hint" }, "Dieses Gerät ist noch nicht freigegeben.");
+  mount("device", h("section", { class: "screen center" }, h("h1", {}, "Gerät freigeben"), info, codeBox,
+    h("p", { class: "hint" }, "Gib diesen Code im Medienlotsen unter „Geräte“ ein. Danach geht es hier von selbst weiter."),
+    h("div", { class: "buttons", "data-nav": "x" }, button("Neuer Code", () => showDevice(fresh), { icon: "restart", "data-key": "device-new" }))));
+  focusFirst();
+  let start;
+  try { start = await api.authStart(location.hostname || "Browser"); } catch (e) { info.textContent = e.message; return; }
+  codeBox.textContent = start.code;
+  const until = Date.now() + start.expires_in * 1000;
+  const poll = async () => {
+    if (current?.name !== "device") return;
+    try {
+      const r = await api.authPoll(start.poll);
+      if (r.status === "ok") return location.reload();
+      if (r.status !== "wartet" || Date.now() > until) { codeBox.textContent = "Abgelaufen"; return; }
+    } catch (e) { info.textContent = e.message; }
+    deviceTimer = setTimeout(poll, start.interval * 1000);
+  };
+  deviceTimer = setTimeout(poll, start.interval * 1000);
 }
 
 // ---- Profile ----------------------------------------------------------------
@@ -117,6 +146,8 @@ function askPin(p) {
   focusFirst();
 }
 function choose(p) {
+  const left = session.profile;
+  if (left && left.pin && left.id !== p.id) api.lockProfile(left.id);       // das verlassene Profil mit PIN wieder zusperren
   session.profile = p;
   localStorage.setItem("kino.profil", JSON.stringify(p));
   for (const k of Object.keys(kept)) { kept[k].remove(); delete kept[k]; }

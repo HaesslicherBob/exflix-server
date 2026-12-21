@@ -167,6 +167,16 @@ Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte
 beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
 „Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
 
-## Alte Endpunkte
+## Zugang (Geräte und Profile)
 
-`/api/users`, `/api/rows`, `/api/play` und `/api/status` bleiben für die TV-App v0.1.x. Nicht mehr erweitern.
+Ohne freigegebenes Gerät liefert die API nichts (401, Kopf `X-Exflix-Fehler: geraet`). Offen sind nur `GET /status` (ohne Gerät nur Name und Version), `/auth/*`, `/app/*` und `/healthz`.
+
+1. `POST /auth/start {name}` liefert `code` (zum Anzeigen), `poll` (Geheimnis des Geräts), `expires_in`, `interval`. Je IP höchstens 6 Anfragen in 10 Minuten.
+2. Ein Administrator gibt den Code im Medienlotsen unter „Geräte“ frei, optional nur für bestimmte Profile (Kindergerät).
+3. `POST /auth/poll {poll, cookie}` liefert `wartet`, `ok`, `abgelaufen` oder `unbekannt`. Bei `ok` kommt der Schlüssel einmalig im Feld `token` (TV-App) oder, mit `cookie: true`, als HttpOnly-Cookie (Browser).
+4. Danach `Authorization: Bearer <token>` bzw. das Cookie bei jeder Anfrage. Mit Cookie brauchen schreibende Anfragen den Kopf `X-Exflix: 1`.
+5. Der Administrator kann das Gerät jederzeit entfernen; es ist nach spätestens 15 Sekunden gesperrt.
+
+Profile mit PIN sind auf dem Server gesperrt (423), bis auf diesem Gerät `POST /profiles/{id}/pin` gelingt (12 Stunden). `POST /profiles/{id}/lock` sperrt sofort wieder. Ein Gerät mit Profilliste sieht und öffnet nur diese Profile (andere: 404).
+
+`/api/users`, `/api/rows`, `/api/play` und der alte `/api/status` der TV-App v0.1.x sind entfernt.

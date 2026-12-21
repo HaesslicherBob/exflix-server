@@ -11,7 +11,7 @@ Android TV soll dieselbe API nutzen.
 
 ```
 recommender/
-  main.py         Server: API v1, alte Endpunkte der TV-App v0.1.x, Weboberfläche
+  main.py         Server: API v1, Geräte-Zugang, Weboberfläche
   models.py       Pydantic-Modelle der API
   present.py      Katalogdaten -> anzeigefertige Karten und Texte
   recommender.py  Welche Titel in welche Zeile kommen

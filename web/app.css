@@ -308,3 +308,6 @@ h2.note { font-size: 1.7rem; }
 @media (max-width: 900px) { .livegrid { grid-template-columns: 1fr; padding-left: 1.2rem; padding-right: 1.2rem; } .epg, .liveside { display: none; } }
 .livemsg { position: absolute; inset: auto 0 50% 0; text-align: center; font-size: 2rem; color: #fff; text-shadow: 0 0 .5rem #000; pointer-events: none; }
 .screen .hint { margin: .8rem 0 0; color: var(--muted, #9a9aa2); font-size: 1.3rem; max-width: 40rem; }
+
+/* Gerät freigeben: der Code muss aus der Ferne lesbar sein */
+.device-code { margin: 1.6rem 0 .4rem; font-size: 5rem; font-weight: 700; letter-spacing: .25em; font-variant-numeric: tabular-nums; }

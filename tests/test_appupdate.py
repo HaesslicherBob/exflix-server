@@ -27,12 +27,12 @@ def test_ohne_datei_404(client):
 def test_update_und_download(client):
     data = b"PK\x03\x04apk" * 100
     (client.dir / f"{APP}.apk").write_bytes(data)
-    (client.dir / f"{APP}.json").write_text(json.dumps({"version_code": 13, "version_name": "1.3.0", "notes": "Neu"}))
+    (client.dir / f"{APP}.json").write_text(json.dumps({"version_code": 13, "version_name": "1.3.0", "notes": "Neu", "signature": "QUJD"}))
     r = client.get("/api/v1/app/update", params={"app": APP})
     assert r.status_code == 200
     j = r.json()
     assert (j["version_code"], j["version_name"], j["size"]) == (13, "1.3.0", len(data))
-    assert j["sha256"] == hashlib.sha256(data).hexdigest()
+    assert j["sha256"] == hashlib.sha256(data).hexdigest() and j["signature"] == "QUJD"
     d = client.get(j["url"])
     assert d.status_code == 200 and d.content == data
 
