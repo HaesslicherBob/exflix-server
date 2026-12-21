@@ -28,7 +28,7 @@ class Tmdb:
             return json.loads(r.read())
 
     def _refs(self, path: str, media: str | None, limit: int) -> list[tuple[str, str]]:
-        """Trefferliste als (Jellyfin-Typ, TMDB-ID). Fehler ergeben eine leere Liste."""
+        """Trefferliste als (Art, TMDB-ID). Fehler ergeben eine leere Liste."""
         if not self.enabled:
             return []
         try:

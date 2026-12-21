@@ -1,14 +1,9 @@
-# Backend-Schnittstelle (Stand der Methoden in `recommender/jellyfin.py`)
+# Backend-Schnittstelle (`recommender/lotse.py`)
 
-Alles, was Exflix von Jellyfin braucht, geht durch diese Methoden; außerhalb von `jellyfin.py` gibt es keine rohen
-`get`/`call`-Aufrufe mehr. Ein anderer Unterbau (siehe `ablosung/` im Repo `medienlotse`) muss genau diese Methoden erfüllen.
-
-Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
-
-- Rückgaben sind rohes Jellyfin-JSON (`Items`, `UserData`, `MediaSources`, `RunTimeTicks` …); `present.py` und `playback.py` lesen diese Felder direkt.
-- `media.py` leitet Bilder, Videos, HLS und Untertitel mit `jf.base`, `jf.token` und `jf.auth_header()` durch.
-- `playback_info` nimmt und liefert Jellyfins `DeviceProfile`/`PlaybackInfo`-Form.
-- `db_index.py` liest die Jellyfin-Datenbank direkt.
+Alles, was Exflix von seinem Unterbau braucht, geht durch die Methoden von `Lotse`, der Katalog, Nutzerdaten und Wiedergabe
+vom Medienlotsen holt (`/intern/katalog`, `/intern/nutzerdaten`, `/intern/status`, `/intern/fortschritt`, `/intern/wiedergabe/<marke>`).
+Die Rückgaben haben eine feste interne Datenform (`BaseItemDto`: `Items`, `UserData`, `MediaSources`, `RunTimeTicks` …),
+die `present.py`, `library.py` und `playback.py` direkt lesen.
 
 | Methode | Rückgabe | Zweck |
 |---|---|---|
@@ -26,7 +21,7 @@ Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
 | `episodes(user_id, series_id)` | `list[dict]` |  |
 | `next_up(user_id, series_id)` | `dict | None` | Nächste Folge für den Nutzer, sonst die erste reguläre Folge. |
 | `episode_after(user_id, episode)` | `dict | None` |  |
-| `folders()` | `list[dict]` | Bibliotheken (`/Library/VirtualFolders`). |
+| `folders()` | `list[dict]` | Bibliotheken. |
 | `movie_page(folder, start, limit)` | `list[dict]` | Eine Seite Filme mit Quellen und Anbieter-IDs, nach Name sortiert (für den Katalog). |
 | `genre_names(user_id, folder, item_type)` | `list[str]` |  |
 | `filter_values(user_id, folder, item_type)` | `dict` | Mögliche Filterwerte (Genres, Jahre, Tags, Freigaben, Tonsprachen) einer Bibliothek. |
@@ -34,21 +29,17 @@ Noch nicht entkoppelt (Aufgabe A01, nächster Schritt):
 | `ordered_ids(user_id, folder, item_type)` | `tuple[str, ...]` | IDs einer Bibliothek in der gewünschten Sortierung und Filterung (ohne Nutzerdaten und Bilder). |
 | `playback_info(user_id, item_id, body, device_id)` | `dict` |  |
 | `first_bytes(item_id, source_id, count)` | `bytes` | Anfang der Originaldatei einer Fassung (für die Platzhalter-Erkennung). |
-| `report_stopped(device_id, item_id, play_session)` | `None` | Wiedergabe beendet: Jellyfin räumt die Umwandlung auf. |
-| `report_ping(device_id, play_session)` | `None` | Wiedergabe läuft noch: Jellyfin hält die Umwandlung am Leben. |
+| `report_stopped(device_id, item_id, play_session)` | `None` | Wiedergabe beendet. |
+| `report_ping(device_id, play_session)` | `None` | Wiedergabe läuft noch. |
 | `user_data(user_id, item_id)` | `dict` |  |
 | `set_flag(user_id, item_id, flag, on)` | `None` |  |
 | `save_user_data(user_id, item_id, data)` | `None` |  |
 
-## Zweiter Unterbau: `recommender/lotse.py` (A03/A04)
+## Umgesetzt und offen
 
-`Lotse` erfüllt dieselben Methoden aus dem Medienlotsen (`/intern/katalog`, `/intern/nutzerdaten`, `/intern/status`, `/intern/fortschritt`)
-und liefert Jellyfins Datenform, damit `present.py` und `library.py` unverändert bleiben. Umgesetzt: Titel, Staffeln, Folgen, Fassungen mit Spuren,
-Suche, Filter (auch Gesehen/Ungesehen/Favoriten/Angefangen), Sortierung (auch nach zuletzt gesehen und Anzahl), Neueste, Ähnliche, Weiterschauen,
-nächste Folge, Gesehen und Favoriten markieren, Fortschritt, NAS-Offline-Erkennung und Wiedergabe (`playback_info` fragt `/intern/wiedergabe/<marke>`; Datei,
-HLS und Untertitel gehen über `media_lotse.py` durch). Nicht umgesetzt (löst `NichtUmgesetzt` aus, in der API 501): Filter nach Untertiteln und Bildklasse (A06), Tags.
+Titel, Staffeln, Folgen, Fassungen mit Spuren, Suche, Filter (auch Gesehen/Ungesehen/Favoriten/Angefangen), Sortierung (auch nach zuletzt gesehen und Anzahl),
+Neueste, Ähnliche, Weiterschauen, nächste Folge, Gesehen und Favoriten markieren, Fortschritt, NAS-Offline-Erkennung und Wiedergabe (Datei, HLS und Untertitel
+gehen über `media_lotse.py` durch). Nicht umgesetzt (löst `NichtUmgesetzt` aus, in der API 501): Filter nach Untertiteln und Bildklasse, Tags.
 
-Einschalten: `EXFLIX_BACKEND=lotse`, `LOTSE_URL`, `LOTSE_TOKEN` (der Schlüssel aus dem Medienlotsen unter `/api/katalog/zugang`). Standard bleibt Jellyfin.
-Bilder gehen über `media_lotse.py` an `/img/` des Medienlotsen. Die Titelliste für Empfehlungen
-(`Index`) baut `Lotse.index_daten()` aus dem Katalog statt aus `jellyfin.db`.
-`python -m recommender.vergleich` vergleicht beide Seiten lesend (Titelmengen, Genres, Folgen, Neueste).
+Einrichten: `LOTSE_URL`, `LOTSE_TOKEN` (der Schlüssel aus dem Medienlotsen unter `/api/katalog/zugang`).
+Bilder gehen über `media_lotse.py` an `/img/` des Medienlotsen. Die Titelliste für Empfehlungen (`Index`) baut `Lotse.index_daten()` aus dem Katalog.

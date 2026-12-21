@@ -76,9 +76,9 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 - `searchable`: Werte über `/options/{filter}?q=` suchen (Studio, Schlagwort, Reihe), es sind tausende.
 - Filter „collection“ („Reihe“, nur Filme, nur mit Medienlotse): TMDB-Sammlungen wie „Matrix Filmreihe“. Die Detailansicht nennt die Reihe unter `facts`, „Ähnliche“ zeigt Titel derselben Reihe zuerst, und die Startseite bringt täglich wechselnd eine Zeile „Reihe: …“ (ab 3 Titeln, nicht ganz gesehen).
 - Filter „library“: danach `/options?library_id=` neu laden, weil Genres, Jahre und Freigaben andere sind.
-  Ohne Vorgabe gilt die größte eingeschaltete Bibliothek. Eine in Jellyfin abgeschaltete bleibt wählbar.
-- Filter „source“ (Stream, TO, NAS …) gibt es bei Filmen und Serien; bei Serien zählt jede Folge mit dieser Quelle. „hdr“ (`any`, `dv`) und `quality:4k`: gelten zusammen für dieselbe Fassung und kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil Jellyfin
-  nicht nach HDR filtern kann. HDR ist nur bei Titeln bekannt, die Jellyfin schon einmal geprüft hat.
+  Ohne Vorgabe gilt die größte eingeschaltete Bibliothek. Eine abgeschaltete bleibt wählbar.
+- Filter „source“ (Stream, TO, NAS …) gibt es bei Filmen und Serien; bei Serien zählt jede Folge mit dieser Quelle. „hdr“ (`any`, `dv`) und `quality:4k`: gelten zusammen für dieselbe Fassung und kommen aus einem eigenen Katalog (`data/catalog.json`, täglich neu), weil der Unterbau
+  nicht nach HDR filtern kann. HDR ist nur bei Titeln bekannt, die schon einmal geprüft wurden.
 - Blättern: `start` = `next_start` der letzten Antwort, bis es leer ist. „Zufällig“ liefert höchstens 300 Titel;
   eine neue Anfrage mit `start=0` mischt neu.
 
@@ -122,7 +122,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 @Serializable data class Flags(val favorite: Boolean, val favorite_label: String, val played: Boolean, val played_label: String)
 
 @Serializable data class ClientCaps(val containers: List<String>, val video_codecs: List<String>, val audio_codecs: List<String>, val max_bitrate: Int,
-    val hls_container: String = "ts" /* ExoPlayer lehnt Jellyfins mp4-Stücke ab */,
+    val hls_container: String = "ts" /* ExoPlayer lehnt mp4-Stücke mit negativer Zeitmarke ab */,
     val reads_tracks: Boolean = true /* Spuren selbst lesen: Antwort sofort, Spurlisten evtl. leer */)
 @Serializable data class PlaybackRequest(
     val item_id: String, val profile_id: String, val start_ms: Long? = null, val version_id: String? = null,
@@ -153,7 +153,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 ## Wiedergabe
 
 1. `POST /playback`. `start_ms` weglassen = fortsetzen, `0` = von vorn. Eine Serien-ID startet die nächste Folge.
-   Beim ersten Mal kann die Antwort lange dauern (Jellyfin prüft die Quelle): Zeitlimit mindestens 150 Sekunden.
+   Beim ersten Mal kann die Antwort lange dauern (die Quelle wird geprüft): Zeitlimit mindestens 150 Sekunden.
 2. `client` beschreibt das Gerät. Ohne Angabe gelten Browser-Werte (MP4, H.264, AAC). Ein Media3-Player nennt mehr,
    zum Beispiel `containers: ["mp4","mkv","ts"]`, `video_codecs: ["h264","hevc"]`, `audio_codecs: ["aac","ac3","eac3"]`.
    Dann spielt er Dateien direkt, statt dass der Server umwandelt.
@@ -165,7 +165,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 
 Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte Position bleibt,
 beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
-„Weiterschauen“ kommt bei jeder Anfrage frisch aus Jellyfin: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
+„Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
 
 ## Alte Endpunkte
 

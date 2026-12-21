@@ -1,16 +1,20 @@
 """Hält die fertige Startseite je Profil im Speicher und erneuert sie regelmäßig."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import logging
 import threading
 import time
 from datetime import datetime, timezone
-
-from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .backend import BackendError, norm_id
 from .library import Library, distinct, mark_cards, pick_hero
 from .models import Home, Row
 from .present import card
 from .recommender import Recommender, RowPlan
+
+if TYPE_CHECKING:
+    from .lotse import Lotse
 
 HERO_ROWS = ("trending", "fuer_dich", "neu", "entdecken")
 ROW_LENGTH = 30
@@ -30,7 +34,7 @@ def _now() -> str:
 
 
 class Service:
-    def __init__(self, jf: Jellyfin, rec: Recommender, library: Library, refresh_interval: int = 600):
+    def __init__(self, jf: Lotse, rec: Recommender, library: Library, refresh_interval: int = 600):
         self.jf, self.rec, self.library, self.refresh_interval = jf, rec, library, refresh_interval
         self.homes: dict[str, Home] = {}
         self.raw: dict[str, dict[str, dict]] = {}
@@ -100,14 +104,14 @@ class Service:
     # ---- Abruf -------------------------------------------------------------
 
     def home(self, uid: str) -> tuple[Home, dict[str, dict]] | None:
-        """Gemerkte Startseite, „Weiterschauen“ dazu jedes Mal frisch aus Jellyfin."""
+        """Gemerkte Startseite, „Weiterschauen“ dazu jedes Mal frisch aus dem Unterbau."""
         with self._lock:
             if uid not in self.homes:
                 return None
             home, raw = self.homes[uid], self.raw[uid]
         try:
             items = self.library.continue_watching(uid)[:ROW_LENGTH]
-        except JellyfinError as e:
+        except BackendError as e:
             log.warning("Weiterschauen nicht geladen: %s", e)
             return home, raw
         da = self.wunsch_da(uid)
@@ -131,9 +135,9 @@ class Service:
                 if w["status"] == "verfuegbar" and w.get("kennung"):
                     try:
                         out.append(self.jf.item(uid, w["kennung"]))
-                    except JellyfinError:
+                    except BackendError:
                         continue          # z. B. für dieses Profil gesperrt
-        except JellyfinError as e:
+        except BackendError as e:
             log.warning("Wünsche nicht geladen: %s", e)
         return out[:ROW_LENGTH]
 
@@ -150,7 +154,7 @@ class Service:
                 wait = self.refresh_interval
             except Exception as e:  # noqa: BLE001 - alte Zeilen bleiben stehen
                 # Nur Typ und geprüfte Texte nach außen geben, nie URLs.
-                self.last_error = f"{type(e).__name__}: {e}" if type(e).__name__ == "JellyfinError" else type(e).__name__
+                self.last_error = f"{type(e).__name__}: {e}" if type(e).__name__ == "BackendError" else type(e).__name__
                 wait = min(60, self.refresh_interval)
             self._stop.wait(wait)
 

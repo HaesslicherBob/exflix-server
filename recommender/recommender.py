@@ -2,9 +2,11 @@
 
 Der Index kennt weder Kindersicherung noch Bibliotheksrechte und kann veraltet sein.
 Die Vorschläge sind deshalb länger als nötig; der Service fragt sie mit dem Profil bei
-Jellyfin ab, wirft Unsichtbares und Doppeltes weg und kürzt auf die Zeilenlänge.
+dem Unterbau ab, wirft Unsichtbares und Doppeltes weg und kürzt auf die Zeilenlänge.
 """
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import random
 from collections import Counter
@@ -13,10 +15,13 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .index import Index, split_genres
-from .jellyfin import Jellyfin, norm_id
+from .backend import norm_id
 from .library import Library
 from .present import clean_name
 from .tmdb import Tmdb
+
+if TYPE_CHECKING:
+    from .lotse import Lotse
 
 CANDIDATES = 120
 
@@ -26,7 +31,7 @@ class RowPlan:
     id: str
     title: str
     ids: list[str]
-    known: dict[str, dict] = field(default_factory=dict)  # schon geladene Jellyfin-Daten
+    known: dict[str, dict] = field(default_factory=dict)  # schon geladene Daten
     min_items: int = 1
 
     @classmethod
@@ -36,7 +41,7 @@ class RowPlan:
 
 
 class Recommender:
-    def __init__(self, jf: Jellyfin, index: Index, tmdb: Tmdb, library: Library):
+    def __init__(self, jf: Lotse, index: Index, tmdb: Tmdb, library: Library):
         self.jf, self.index, self.tmdb, self.library = jf, index, tmdb, library
 
     # ---- Zeilen, die für alle Profile gleich sind --------------------------

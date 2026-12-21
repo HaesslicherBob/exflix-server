@@ -1,4 +1,4 @@
-"""Bilder (und später Videos) des Medienlotsen für die Oberfläche; Gegenstück zu media.py bei Jellyfin.
+"""Bilder (und später Videos) des Medienlotsen für die Oberfläche.
 
 Der Schlüssel zum Medienlotsen bleibt im Backend und geht nur als Kopf dorthin. Datei (`/p/<marke>`), HLS und Untertitel gehen durch;
 bei HLS stehen die Segmente unter `/hls/<id>/<sitzung>/<name>`, weil Player die Abfrage der Playlist nicht weitergeben.
@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
 from .lotse import Lotse
-from .media import item_id
+from .backend import item_id
 
 PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag", "x-alter")
 log = logging.getLogger("uvicorn.error")

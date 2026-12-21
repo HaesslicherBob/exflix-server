@@ -8,7 +8,6 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      REC_INDEX: /data/index_raw.json
       REC_DATA: /data
     ports:
       - "8090:8090"

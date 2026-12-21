@@ -1,7 +1,7 @@
 """Filme und Serien durchstöbern: Themenseiten, Gesamtansicht mit Filtern, Suche, Favoriten.
 
 Jede Abfrage nennt Profil und Bibliothek. Das Profil sorgt für die Kindersicherung. Die
-Bibliothek ist nötig, weil Jellyfin sonst nur Bibliotheken durchsucht, die es dem Profil
+Bibliothek ist nötig, weil sonst nur Bibliotheken durchsucht, die es dem Profil
 gerade als Ansicht anbietet; nach Umbauten fehlen dort vorübergehend ganze Bibliotheken.
 """
 from __future__ import annotations
@@ -12,15 +12,18 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .catalog import Catalog
-from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .backend import BackendError, norm_id
 from .models import Browse, Card, Filter, LibraryOptions, LibraryPage, Option, Row, Sort
 from .present import age_text, card
 
+if TYPE_CHECKING:
+    from .lotse import Lotse
+
 KINDS = {"movies": ("Movie", "movies", "Filme"), "series": ("Series", "tvshows", "Serien")}
-SORTS = [  # id, Text, Jellyfin-Feld, Standardrichtung, nur für
+SORTS = [  # id, Text, Feld, Standardrichtung, nur für
     ("name", "Name", "SortName", "asc", None),
     ("added", "Hinzugefügt am", "DateCreated", "desc", None),
     ("episode_added", "Neue Folgen", "DateLastContentAdded", "desc", "series"),
@@ -78,7 +81,7 @@ class Cache:
     def _renew(self, key: tuple, make: Callable[[], Any]) -> None:
         try:
             self.put(key, make())
-        except JellyfinError:
+        except BackendError:
             pass  # alter Stand bleibt
         finally:
             with self._lock:
@@ -119,7 +122,7 @@ class BadFilter(ValueError):
 
 
 class Library:
-    def __init__(self, jf: Jellyfin, catalog: Catalog | None = None):
+    def __init__(self, jf: Lotse, catalog: Catalog | None = None):
         self.jf, self.catalog = jf, catalog or Catalog(jf)
         self.cache = Cache()
         self.orders = Cache(12)  # ganze Titellisten, daher nur wenige
@@ -133,7 +136,7 @@ class Library:
         Das ist die größte eingeschaltete. Eine abgeschaltete kommt nur dann vorn, wenn keine
         eingeschaltete annähernd so viel enthält, etwa solange die neue noch eingelesen wird.
 
-        Gezählt wird mit Profil: ohne nennt Jellyfin für manche Bibliotheken falsche Zahlen.
+        Gezählt wird mit Profil: ohne nennt der Unterbau für manche Bibliotheken falsche Zahlen.
         """
         item_type, collection, _ = KINDS[kind]
 
@@ -189,7 +192,7 @@ class Library:
     def continue_watching(self, uid: str, kind: str | None = None) -> list[dict]:
         """Angefangene Titel und nächste Folgen, zuletzt Gesehenes zuerst, je Serie ein Eintrag.
 
-        Immer frisch und je Bibliothek: Ohne `parentId` lässt Jellyfin Bibliotheken weg, die es
+        Immer frisch und je Bibliothek: Ohne `parentId` lässt der Unterbau Bibliotheken weg, die es
         dem Profil gerade nicht als Ansicht anbietet.
         """
         movies = [f["id"] for f in self._folders(uid, "movies")] if kind != "series" else []
@@ -346,12 +349,12 @@ class Library:
         wanted, sources = set(params.pop("traits", [])), set(params.pop("sources", []))
         if wanted or sources:
             return self._by_traits(uid, kind, folder, wanted, sources, params, spec, order, start, limit)
-        if kind == "movies" and params == {"filters": "IsResumable"}:  # liefert Jellyfin bei Filmen immer leer
+        if kind == "movies" and params == {"filters": "IsResumable"}:  # liefert der Unterbau bei Filmen immer leer
             found = [i for i in self.jf.resume(uid, folder, 200) if i["Type"] == "Movie"]
             count = f"{len(found)} {title if len(found) != 1 else title[:-1]}"
             return LibraryPage(items=[card(i) for i in found], total=len(found), start=0, total_text=count,
                                message=None if found else f"Keine {title} mit diesen Filtern.")
-        if sort == "random":  # Jellyfin mischt je Abfrage neu: einmal ziehen, dann daraus blättern
+        if sort == "random":  # der Unterbau mischt je Abfrage neu: einmal ziehen, dann daraus blättern
             key = (uid, "random", kind, repr(sorted(params.items())), folder)
             pool = self.cache.peek(key) if start else None
             if pool is None:
@@ -377,7 +380,7 @@ class Library:
             return LibraryPage(items=[], total=0, total_text=f"Keine {title}", start=0,
                                message="Bildqualität und Quellen werden gerade eingelesen. Bitte in ein paar Minuten noch einmal versuchen.")
 
-        # Jellyfin sortiert und filtert alle Titel (nur die IDs), daraus bleibt, was der Katalog nennt.
+        # Der Unterbau sortiert und filtert alle Titel (nur die IDs), daraus bleibt, was der Katalog nennt.
         if spec[0] == "random":
             fields = {"sortBy": "SortName"}
         else:
