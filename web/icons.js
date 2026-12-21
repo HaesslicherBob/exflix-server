@@ -3,6 +3,7 @@ const PATHS = {
   home: '<path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z"/>',
   film: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M8 4.5v15M16 4.5v15M3 9.5h5M3 14.5h5M16 9.5h5M16 14.5h5"/>',
   tv: '<rect x="3" y="7" width="18" height="12.5" rx="2"/><path d="M8 3l4 4 4-4"/>',
+  live: '<rect x="3" y="7" width="18" height="12.5" rx="2"/><path fill="currentColor" d="M10 11.5l4.5 2.5-4.5 2.5z"/>',
   heart: '<path d="M12 20s-8-5-8-10.8A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.2C20 15 12 20 12 20z"/>',
   heartFull: '<path fill="currentColor" d="M12 20s-8-5-8-10.8A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.2C20 15 12 20 12 20z"/>',
   bookmark: '<path d="M7 4h10v16l-5-3.8L7 20z"/>',
