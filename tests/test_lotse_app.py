@@ -207,7 +207,7 @@ def client(tmp_path_factory):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Medienlotse)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     lotse = Lotse(f"http://127.0.0.1:{server.server_port}", "geheim")
-    app = create_app(lotse, Index("x").load_data(lotse.index_daten()), Tmdb(""), 600, tmp_path_factory.mktemp("d") / "catalog.json",
+    app = create_app(lotse, Index().load_data(lotse.index_daten()), Tmdb(""), 600, tmp_path_factory.mktemp("d") / "catalog.json",
                      media_router=build_router(lotse))
     with TestClient(app) as c:
         for _ in range(100):
@@ -466,3 +466,63 @@ def test_live_tv_nicht_fuer_profile_mit_altersgrenze(client, monkeypatch):
     assert client.get("/api/v1/live/3/preview", params={"profile_id": U}).status_code == 403
     assert client.get("/api/v1/live/3/catchup", params={"profile_id": U, "start": 100}).status_code == 403
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).status_code == 403
+
+
+# ---- Trailer und Name ----
+
+def test_name_comes_from_one_place(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "APP_NAME", "A & B")
+    assert "<title>A &amp; B</title>" in client.get("/").text
+    assert client.get("/api/v1/status").json()["name"] == "A & B"
+
+
+def _tmdb_videos(monkeypatch, antworten):
+    """TMDB nachgebaut: antworten[Sprache] = Trefferliste. Zählt die Abrufe."""
+    abrufe = []
+
+    def get(self, path, **params):
+        abrufe.append((path, params.get("language")))
+        return {"results": antworten.get(params.get("language"), [])}
+
+    monkeypatch.setattr(Tmdb, "enabled", property(lambda s: True))
+    monkeypatch.setattr(Tmdb, "_get", get)
+    return abrufe
+
+
+def test_trailer_standardmaessig_aus(client):
+    assert client.get("/api/v1/status").json()["trailers"] == "off"
+    assert client.get(f"/api/v1/items/{M}/trailer", params={"profile_id": U}).status_code == 404
+
+
+def test_trailer_embed_waehlt_deutschen_trailer(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "embed")
+    abrufe = _tmdb_videos(monkeypatch, {"de-DE": [
+        {"site": "Vimeo", "key": "vimeo", "type": "Trailer"},
+        {"site": "YouTube", "key": "teaser1", "type": "Teaser", "official": True},
+        {"site": "YouTube", "key": "dekey", "type": "Trailer", "official": True, "name": "Offizieller Trailer"}]})
+    assert client.get("/api/v1/status").json()["trailers"] == "embed"
+    r = client.get(f"/api/v1/items/{S}/trailer", params={"profile_id": U}).json()
+    assert r["key"] == "dekey" and r["name"] == "Offizieller Trailer" and r["stream_url"] is None
+    assert r["embed_url"].startswith("https://www.youtube-nocookie.com/embed/dekey")
+    assert abrufe[0][0] == "/tv/9/videos"
+    n = len(abrufe)
+    client.get(f"/api/v1/items/{S}/trailer", params={"profile_id": U})
+    assert len(abrufe) == n  # zweiter Abruf kommt aus dem Zwischenspeicher
+
+
+def test_trailer_englisch_als_ausweg_und_stream(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "stream")
+    monkeypatch.setattr(config, "TRAILER_STREAM_URL", "http://127.0.0.1:3010/y/{key}")
+    _tmdb_videos(monkeypatch, {"en-US": [{"site": "YouTube", "key": "enkey", "type": "Trailer"}]})
+    r = client.get(f"/api/v1/items/{M}/trailer", params={"profile_id": U}).json()
+    assert (r["key"], r["language"], r["stream_url"]) == ("enkey", "en-US", "http://127.0.0.1:3010/y/enkey")
+
+
+def test_trailer_ohne_treffer_ist_404(client, monkeypatch):
+    from recommender import config
+    monkeypatch.setattr(config, "TRAILER_MODE", "embed")
+    _tmdb_videos(monkeypatch, {})
+    assert client.get(f"/api/v1/items/{"3" * 32}/trailer", params={"profile_id": U}).status_code == 404

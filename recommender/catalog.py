@@ -1,11 +1,13 @@
 """Bildqualität, Quellen und Doppelgänger aller Filme.
 
-Jellyfin kann nicht nach HDR filtern und erkennt 4K nur bei bereits geprüften Dateien.
+Der Katalog kann nicht nach HDR filtern und erkennt 4K nur bei bereits geprüften Dateien.
 Deshalb geht dieser Katalog einmal am Tag in Ruhe durch die Filmbibliotheken und merkt
 sich die Merkmale. Ist derselbe Film in einer abgeschalteten Bibliothek schon geprüft,
 gilt dessen HDR-Angabe auch für die 4K-Fassung in der neuen.
 """
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import json
 import logging
@@ -13,9 +15,11 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
-
-from .jellyfin import Jellyfin, norm_id
+from .backend import norm_id
 from .present import distinct_sources, is_4k, source_names, streams_of
+
+if TYPE_CHECKING:
+    from .lotse import Lotse
 
 PAGE = 500
 SERIES_PAGE = 25  # je Serie ein Aufruf für die Folgen, daher kleine Seiten
@@ -51,7 +55,7 @@ def series_traits(item: dict) -> list[set[str]]:
 
 
 class Catalog:
-    def __init__(self, jf: Jellyfin, path: Path | None = None, pause: float = 1.0):
+    def __init__(self, jf: Lotse, path: Path | None = None, pause: float = 1.0):
         self.jf, self.path, self.pause = jf, path, pause
         self.built = 0.0
         self.folders: dict[str, dict[str, Versions]] = {}  # Bibliothek -> Titel -> Fassungen

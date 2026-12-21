@@ -1,15 +1,13 @@
-"""In-Memory-Index über die Bibliothek (index_raw.json, gebaut via db_index.py).
+"""In-Memory-Index über die Bibliothek (aus `Lotse.index_daten()`).
 
-Schnelle Lookups für TMDB-Treffer und Genres, ohne die Jellyfin-API zu durchblättern.
+Schnelle Lookups für TMDB-Treffer und Genres.
 """
 from __future__ import annotations
 
-import json
 import random
 from collections import defaultdict
-from pathlib import Path
 
-from .jellyfin import norm_id
+from .backend import norm_id
 
 
 def split_genres(value: str | None) -> list[str]:
@@ -17,17 +15,13 @@ def split_genres(value: str | None) -> list[str]:
 
 
 class Index:
-    def __init__(self, path: Path):
-        self.path = Path(path)
+    def __init__(self):
         self.by_id: dict[str, dict] = {}
         # Schlüssel (Typ, TMDB-ID): Film 1399 und Serie 1399 sind verschiedene Titel.
         # Mehrere Einträge möglich (Filme/Filme2); sichtbar ist je Profil oft nur einer.
         self.by_tmdb: dict[tuple[str, str], list[str]] = defaultdict(list)
         self.by_genre: dict[str, list[dict]] = defaultdict(list)
         self.generated_at: str | None = None
-
-    def load(self) -> "Index":
-        return self.load_data(json.loads(self.path.read_text()))
 
     def load_data(self, data: dict) -> "Index":
         self.generated_at = data.get("generated_at")

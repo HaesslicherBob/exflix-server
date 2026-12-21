@@ -1,11 +1,10 @@
-"""Macht aus Jellyfin-Rohdaten anzeigefertige Karten. Alle Texte und Regeln liegen hier."""
+"""Macht aus den Rohdaten des Unterbaus anzeigefertige Karten. Alle Texte und Regeln liegen hier."""
 from __future__ import annotations
 
 import re
 from datetime import date
 from typing import Any
-
-from .jellyfin import norm_id
+from .backend import norm_id
 from .models import Card, Detail, Flags, Images, Person, PersonDetail, Profile, Season
 
 TICKS_PER_MS = 10_000
@@ -200,13 +199,13 @@ def _own_name(source: dict) -> str:
 def source_names(sources: list[dict]) -> list[str]:
     """Woher jede Fassung kommt: „Stream“, „TO“, „NAS“ … aus dem Dateinamen.
 
-    Jellyfin kürzt gemeinsame Namensteile weg: Neben „2 Stream“ heißt „2 Stream 4K“ nur noch „4K“.
+    Gemeinsame Namensteile entfallen: Neben „2 Stream“ heißt „2 Stream 4K“ nur noch „4K“.
     Solche Fassungen gehören zur selben Quelle wie die davor.
     """
     out: list[str] = []
     for s in sources:
         name = _own_name(s)
-        # Neu eingelesene .strm meldet Jellyfin zunächst ebenfalls als „File“. Auf dem NAS liegen nur echte Videodateien.
+        # Neu eingelesene .strm melden Unterbau-Daten zunächst ebenfalls als „File“. Auf dem NAS liegen nur echte Videodateien.
         if is_local_file(s):
             name = name if name.startswith("NAS") else "NAS"
         out.append(name or (out[-1] if out else ""))
@@ -243,7 +242,7 @@ CHANNELS = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}
 
 
 def version_details(source: dict) -> list[str]:
-    """Kurze Angaben zu Bild und Ton einer Fassung, soweit Jellyfin sie kennt."""
+    """Kurze Angaben zu Bild und Ton einer Fassung, soweit bekannt."""
     out = []
     video = streams_of(source, "Video")
     if video:

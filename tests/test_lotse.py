@@ -1,7 +1,7 @@
-"""Lotse: Katalog des Medienlotsen in Jellyfins Datenform; present.py muss damit arbeiten."""
+"""Lotse: Katalog des Medienlotsen in der internen Datenform (BaseItemDto); present.py muss damit arbeiten."""
 import pytest
 
-from recommender.jellyfin import JellyfinError
+from recommender.backend import BackendError
 from recommender.lotse import Lotse, NichtUmgesetzt, kennung
 from tests.lotse_fake import katalog_antwort, serien_von
 from recommender.present import card, detail, distinct_sources, is_local_file, source_names, version_details, version_labels
@@ -95,11 +95,11 @@ def test_filme_serien_und_form(lotse):
         assert "/Thumb" in card(lotse.item("u", M)).images.card or "type=Thumb" in card(lotse.item("u", M)).images.card, "Karte nimmt die Miniaturansicht"
     finally:
         del KATALOG["titel"][0]["meta"]["titelbild"]
-    with pytest.raises(JellyfinError):
+    with pytest.raises(BackendError):
         lotse.item("u", "0" * 32)
 
 
-def test_fassungen_wie_bei_jellyfin(lotse):
+def test_fassungen_getrennt_nach_quelle(lotse):
     quellen = lotse.item("u", M)["MediaSources"]
     assert source_names(quellen) == ["Stream", "NAS"] and [is_local_file(q) for q in quellen] == [False, True]
     assert version_labels(quellen) == ["Stream · 4K · HDR", "NAS"]
@@ -141,7 +141,7 @@ def test_suche_filter_sortierung(lotse):
     assert lotse.genre_names("u", kennung("bibliothek", "Movie"), "Movie") == ["Action", "SciFi"]
     assert lotse.filter_values("u", kennung("bibliothek", "Movie"), "Movie")["Years"] == [1970, 1999]
     sprachen = lotse.filter_values("u", kennung("bibliothek", "Movie"), "Movie")["AudioLanguages"]
-    assert sprachen and all(set(s) == {"Value", "Name"} for s in sprachen), "Jellyfins Form {Value, Name}, nicht nackte Texte"
+    assert sprachen and all(set(s) == {"Value", "Name"} for s in sprachen), "Form {Value, Name}, nicht nackte Texte"
     assert {"deu", "eng"} <= {s["Value"] for s in sprachen}
     assert lotse.studio_names("u", kennung("bibliothek", "Movie"), "Movie", "stu") == ["Studio X"]
     assert lotse.similar("u", S) == [] and lotse.similar("u", M) == [], "nur gleiche Art; die übrigen Filme teilen kein Genre"
@@ -190,7 +190,7 @@ def test_wiedergabe_direkt_und_hls(lotse):
     assert ("DELETE", "/intern/hls/" + "ab" * 8, None) in lotse.aufrufe
     lotse.report_stopped("d", M, r["PlaySessionId"])   # zweites Mal: nichts mehr zu beenden
     assert lotse.aufrufe.count(("DELETE", "/intern/hls/" + "ab" * 8, None)) == 1
-    with pytest.raises(JellyfinError):
+    with pytest.raises(BackendError):
         lotse.playback_info(U, M, {"MediaSourceId": "d" * 32}, "d")   # NAS-Fassung ist offline
     assert lotse.quelle(M)["Id"] == "c" * 32 and lotse.quelle(F1)["Id"] == "9" * 32 and lotse.quelle("0" * 32) is None
 
@@ -261,26 +261,6 @@ def test_schreiben_geht_an_den_medienlotsen(lotse):
     assert puts[4][2]["ereignis"] == "stop" and puts[4][2]["position_ms"] == puts[4][2]["dauer_ms"] == 136 * 60_000
 
 
-def test_vergleich_findet_unterschiede(lotse):
-    import copy
-    from recommender.vergleich import vergleiche
-
-    def fabrik(kat):
-        return Lotse("http://y", "t", lambda p, m="GET", b=None: {"stand": "s"} if p.endswith("/stand") else [] if p.startswith("/intern/profile")
-                     else {"daten": {}, "favoriten": [], "serien": {}} if "nutzerdaten" in p else katalog_antwort(p, kat, m, b), now=lambda: 0.0)
-    anderer = fabrik(copy.deepcopy(KATALOG))
-    gleich = vergleiche(anderer, lotse, "u", "u")
-    assert all(b["ok"] for b in gleich.values()), gleich
-    k = copy.deepcopy(KATALOG)
-    k["titel"][1]["meta"] = {"genres": ["Krimi"]}                 # anderes Genre
-    k["titel"][2]["folgen"].pop()                               # eine Folge fehlt
-    k["titel"].append({**k["titel"][0], "id": "7" * 32, "tmdb": 77, "name": "Neu"})   # Titel nur dort
-    schief = fabrik(k)
-    b = vergleiche(anderer, schief, "u", "u")
-    assert not b["titel_Movie"]["ok"] and b["titel_Movie"]["nur_lotse"] == ["77"]
-    assert not b["genres_Movie"]["ok"] and not b["folgen"]["ok"] and b["folgen"]["abweichend_je_tmdb"] == {"9": (2, 1)}
-
-
 def test_folgen_nur_bei_bedarf(lotse):
     lotse.auffrischen()
     assert any("folgen=false" in a for a in lotse.aufrufe if isinstance(a, str)), "Katalog wird schlank geholt"
@@ -343,7 +323,7 @@ def test_altersgrenze_im_lotse_modus(lotse):
     assert n == 1 and treffer[0]["Id"] == S, "nur erlaubte Titel"
     assert lotse.newest_ids(kind, 10) == [S] and lotse.newest_ids(gross, 10) != [S]
     assert lotse.genre_names(kind, kennung("bibliothek", "Movie"), "Movie") == []
-    with pytest.raises(JellyfinError):
+    with pytest.raises(BackendError):
         lotse.item(kind, M)
     assert lotse.item(kind, S)["Id"] == S and lotse.items_by_ids(kind, [M, S]).keys() == {S}
     assert lotse.seasons(kind, M) == [] and lotse.episodes(kind, S) and lotse.similar(kind, S) == []
@@ -414,7 +394,7 @@ def test_person_mit_titeln_bild_und_lebenslauf(lotse):
     assert p["Rollen"] == {M: "Eva"}, "Rolle nur, wo es eine gibt"
     lotse.person("0f" * 16, ANNA)
     assert sum(1 for a in lotse.aufrufe if "/intern/person/" in str(a)) == 1, "Lebenslauf wird gemerkt"
-    with pytest.raises(JellyfinError):
+    with pytest.raises(BackendError):
         lotse.person("0f" * 16, "9" * 32)
 
 

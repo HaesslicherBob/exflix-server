@@ -9,7 +9,6 @@ COPY web/ ./web/
 
 ENV REC_PORT=8090
 ENV REC_DATA=/data
-ENV REC_INDEX=/data/index_raw.json
 
 EXPOSE 8090
 

@@ -1,5 +1,5 @@
-"""Zweiter Unterbau neben Jellyfin: liest den Katalog des Medienlotsen (`/intern/katalog`) und liefert ihn in
-Jellyfins Datenform (BaseItemDto), damit `present.py`, `library.py` und `playback.py` unverändert bleiben.
+"""Unterbau: liest den Katalog des Medienlotsen (`/intern/katalog`) und liefert ihn in
+der internen Datenform (BaseItemDto), damit `present.py`, `library.py` und `playback.py` unverändert bleiben.
 
 Stand A03/A04: Titel, Staffeln, Folgen, Fassungen, Suche, Filter, Sortierung sowie Nutzerdaten (Weiterschauen, nächste
 Folge, Gesehen, Favoriten, Fortschritt) über `/intern/nutzerdaten`, `/intern/status` und `/intern/fortschritt`.
@@ -53,7 +53,7 @@ def _hdr(a: dict) -> str:
 
 
 def _streams(a: dict | None) -> list[dict]:
-    """ffprobe-Auszug des Medienlotsen -> `MediaStreams` wie bei Jellyfin."""
+    """ffprobe-Auszug des Medienlotsen -> `MediaStreams` der internen Datenform."""
     if not a:
         return []
     out = []
@@ -73,7 +73,7 @@ def _streams(a: dict | None) -> list[dict]:
 
 
 class Lotse:
-    """Gleiche Methoden wie `Jellyfin`; `token` und `base` werden nur für den Abruf gebraucht."""
+    """Liefert Titel, Profile und Nutzerdaten; `token` und `base` werden nur für den Abruf gebraucht."""
     hat_merkliste = True
     hat_weiter_aus = True
 
@@ -543,7 +543,7 @@ class Lotse:
         return [self._items[i] for i in sorted(ids, key=lambda i: self._items[i]["SortName"])[start:start + limit]]
 
     def series_page(self, folder: str, start: int, limit: int) -> list[dict]:
-        """Wie bei Jellyfin: Serien mit den Fassungen aller Folgen. Ohne `quellen` im Katalog werden die Folgen je Serie abgerufen (nicht gemerkt)."""
+        """Serien mit den Fassungen aller Folgen. Ohne `quellen` im Katalog werden die Folgen je Serie abgerufen (nicht gemerkt)."""
         self.auffrischen(alter=SEITEN_PRUEFEN)
         ids = self._folder["Series"] if folder == kennung("bibliothek", "Series") else []
         out = []
@@ -572,7 +572,7 @@ class Lotse:
                 "Years": sorted({x["ProductionYear"] for x in liste if x.get("ProductionYear")}),
                 "OfficialRatings": sorted({x["OfficialRating"] for x in liste if x.get("OfficialRating")}),
                 "Tags": sorted({t for x in liste for t in x["Tags"]}), "AudioLanguages": [
-                    {"Value": c, "Name": c} for c in sorted(  # Jellyfins Form; `Library.options` liest `Value` und `Name`
+                    {"Value": c, "Name": c} for c in sorted(  # interne Form; `Library.options` liest `Value` und `Name`
                         {s["Language"] for x in liste for q in x.get("MediaSources", []) for s in q["MediaStreams"] if s["Type"] == "Audio" and s.get("Language")})]}
 
     def studio_names(self, user_id: str, folder: str, item_type: str, text: str | None, limit: int = 40) -> list[str]:
@@ -604,13 +604,13 @@ class Lotse:
     # ---- Einzelne Titel, Serien -----------------------------------------------
 
     def item(self, user_id: str, item_id: str) -> dict:
-        from .jellyfin import JellyfinError
+        from .backend import BackendError
         self.auffrischen()
         it = self._items.get(item_id) or self._episode(item_id)
         if it is None:
-            raise JellyfinError(404)
+            raise BackendError(404)
         if not self._darf(user_id, it):
-            raise JellyfinError(404)
+            raise BackendError(404)
         return self._mit(user_id, [it])[0]
 
     def items_by_ids(self, user_id: str, ids: list[str]) -> dict[str, dict]:
@@ -623,11 +623,11 @@ class Lotse:
     def person(self, user_id: str, person_id: str) -> dict:
         """Eine Person aus den Besetzungen: Name, Lebenslauf (vom Medienlotsen, 1 Stunde gemerkt) und ihre Titel in der Bibliothek,
         soweit das Profil sie sehen darf, neueste zuerst. `Rollen`: Titelkennung -> Rolle."""
-        from .jellyfin import JellyfinError
+        from .backend import BackendError
         self.auffrischen()
         p = self._personen.get(person_id)
         if p is None:
-            raise JellyfinError(404)
+            raise BackendError(404)
         erlaubt = self._erlaubt(user_id)
         ids = [i for i in p["titel"] if erlaubt is None or i in erlaubt]
         titel = sorted(self._mit(user_id, [self._items[i] for i in ids]), key=lambda x: (-(x.get("ProductionYear") or 0), x["Name"].casefold()))
@@ -665,7 +665,7 @@ class Lotse:
         return self._mit(user_id, liste[:int(p["limit"])] if p.get("limit") else list(liste))
 
     def next_up(self, user_id: str, series_id: str) -> dict | None:
-        """Wie Jellyfin: die angefangene Folge, sonst die nächste ungesehene nach der zuletzt gesehenen, sonst die erste reguläre."""
+        """Die angefangene Folge, sonst die nächste ungesehene nach der zuletzt gesehenen, sonst die erste reguläre."""
         self.auffrischen()
         folgen = self._serie_folgen(series_id)
         nd = self._daten(user_id)
@@ -686,7 +686,7 @@ class Lotse:
         return folgen[1] if len(folgen) > 1 else None
 
     def similar(self, user_id: str, item_id: str, limit: int = 24) -> list[dict]:
-        """Gleiche Art, meiste gemeinsame Genres zuerst (einfacher als Jellyfin, nicht verglichen)."""
+        """Gleiche Art, meiste gemeinsame Genres zuerst (einfach gehalten)."""
         self.auffrischen()
         it = self._items.get(item_id)
         if not it or not it["Genres"]:
@@ -707,7 +707,7 @@ class Lotse:
         return b""
 
     def index_daten(self) -> dict:
-        """Inhalt für `Index.load_data`: dieselben Felder wie `db_index.py` aus der Jellyfin-Datenbank."""
+        """Inhalt für `Index.load_data`: Titel mit Kennung, Art, Jahr, Genres und TMDB-Kennung."""
         self.auffrischen()
         return {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), "items": [
             {"id": x["Id"], "name": x["Name"], "type": x["Type"], "year": x.get("ProductionYear"), "genres": "|".join(x["Genres"]),
@@ -900,10 +900,10 @@ class Lotse:
     def playback_info(self, user_id: str, item_id: str, body: dict, device_id: str) -> dict:
         """Fragt den Medienlotsen, ob direkt gespielt wird oder HLS nötig ist (Entscheidung und ffmpeg liegen dort)."""
         from urllib.parse import urlencode
-        from .jellyfin import JellyfinError
+        from .backend import BackendError
         q = self.quelle(item_id, body.get("MediaSourceId"))
         if not q or not q["Lotse"]["online"]:
-            raise JellyfinError(404)
+            raise BackendError(404)
         container = ((body.get("DeviceProfile") or {}).get("DirectPlayProfiles") or [{}])[0].get("Container", "")
         frage = {"geraet": "nokia" if "mkv" in container else "browser", "start": (body.get("StartTimeTicks") or 0) / TICKS}
         for schluessel, name in (("AudioStreamIndex", "ton"), ("SubtitleStreamIndex", "untertitel")):

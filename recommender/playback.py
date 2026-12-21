@@ -1,18 +1,22 @@
 """Wiedergabe aushandeln und Fortschritt speichern."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import re
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
-
-from .jellyfin import Jellyfin, JellyfinError, norm_id
+from .backend import BackendError, norm_id
 from .models import (Intro, Outro, Playback, Trickplay, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
                       version_details, version_labels)
+
+if TYPE_CHECKING:
+    from .lotse import Lotse
 
 MIN_RESUME_MS = 30_000  # vorher wird nichts gespeichert und nichts gelöscht
 MAX_RESUME = 0.90   # darüber als gesehen
@@ -33,12 +37,12 @@ class Availability:
     """Erkennt NAS-Fassungen, die gerade nur Platzhalter sind.
 
     Ist das NAS aus, legt der Medienlotse leere Dateien mit Name und Größe des Originals
-    an, damit Jellyfin den Titel behält. Ihr Anfang besteht nur aus Nullbytes.
+    an, damit der Titel erhalten bleibt. Ihr Anfang besteht nur aus Nullbytes.
     """
 
     TTL = 60
 
-    def __init__(self, jf: Jellyfin):
+    def __init__(self, jf: Lotse):
         self.jf = jf
         self._seen: dict[str, tuple[float, bool]] = {}
         self._lock = threading.Lock()
@@ -54,7 +58,7 @@ class Availability:
         try:
             head = self.jf.first_bytes(item_id, sid)
             empty = bool(head) and not any(head)
-        except JellyfinError:
+        except BackendError:
             return False  # unbekannt: nicht verstecken, die Wiedergabe meldet den Fehler selbst
         with self._lock:
             self._seen[sid] = (time.monotonic(), empty)
@@ -73,7 +77,7 @@ def describe_versions(sources: list[dict], offline: set[str], selected: str | No
 
 
 def default_version(sources: list[dict], offline: set[str]) -> str | None:
-    """Was „Abspielen“ ohne Auswahl nimmt: die erste abspielbare Fassung in Jellyfins Reihenfolge."""
+    """Was „Abspielen“ ohne Auswahl nimmt: die erste abspielbare Fassung in der Reihenfolge des Unterbaus."""
     return next((norm_id(s["Id"]) for s in sources if norm_id(s["Id"]) not in offline), None)
 
 
@@ -86,7 +90,7 @@ def safe_query(query: str) -> str:
 def device_profile(req: PlaybackRequest) -> dict:
     c = req.client
     video, audio = ",".join(c.video_codecs), ",".join(c.audio_codecs)
-    # In TS passen nur diese Formate; alles andere wandelt Jellyfin in das erste davon um.
+    # In TS passen nur diese Formate; alles andere wandelt der Unterbau in das erste davon um.
     target = ",".join(v for v in c.video_codecs if v in ("h264", "hevc")) or "h264" if c.hls_container == "ts" else video
     return {
         "MaxStreamingBitrate": c.max_bitrate,
@@ -144,7 +148,7 @@ def preferred_tracks(src: dict, prefs: dict) -> tuple[int | None, int | None]:
 def direct_source(req: PlaybackRequest, sources: list[dict]) -> dict | None:
     """Die Fassung, wenn das Gerät sie sicher im Original abspielen kann, sonst None.
 
-    Jellyfin öffnet und prüft eine Streamquelle bei jeder Anfrage neu. Das dauert 2 bis 30
+    Der Unterbau öffnet und prüft eine Streamquelle bei jeder Anfrage neu. Das dauert 2 bis 30
     Sekunden und ist unnötig, wenn die Spuren schon bekannt sind oder das Gerät sie selbst liest.
     """
     wanted = norm_id(req.version_id) if req.version_id else None
@@ -165,11 +169,11 @@ def direct_source(req: PlaybackRequest, sources: list[dict]) -> dict | None:
     return {**src, "DefaultAudioStreamIndex": default["Index"] if default else None} if fits else None
 
 
-def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms: int,
+def _negotiate(jf: Lotse, req: PlaybackRequest, uid: str, iid: str, start_ms: int,
                device: str, version_ids: list[str]) -> tuple[dict, dict]:
     """Fragt gezielt eine Version an; ohne Vorgabe die nächste, wenn eine Quelle ausfällt.
 
-    Ohne MediaSourceId prüft Jellyfin alle Versionen eines Titels nacheinander. Bei
+    Ohne MediaSourceId prüft der Unterbau alle Versionen eines Titels nacheinander. Bei
     Titeln mit vielen Streamquellen dauert das über eine Minute.
     """
     subtitles_off = req.subtitle_index is None or req.subtitle_index < 0
@@ -177,13 +181,13 @@ def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms:
         "UserId": uid, "DeviceProfile": device_profile(req), "StartTimeTicks": start_ms * TICKS_PER_MS,
         "MaxStreamingBitrate": req.client.max_bitrate, "EnableDirectPlay": True,
         "EnableDirectStream": True, "EnableTranscoding": True,
-        # Ohne Auswahl bleiben Untertitel aus, sonst brennt Jellyfin Standarduntertitel ein.
+        # Ohne Auswahl bleiben Untertitel aus, sonst brennt der Unterbau Standarduntertitel ein.
         "SubtitleStreamIndex": -1 if subtitles_off else req.subtitle_index,
     }
     if req.audio_index is not None:
         body["AudioStreamIndex"] = req.audio_index
     wanted = [norm_id(req.version_id)] if req.version_id else version_ids[:MAX_VERSION_TRIES] or [None]
-    error = JellyfinError(404)
+    error = BackendError(404)
     for version in wanted:
         ask = {**body, "MediaSourceId": version} if version else body
         try:
@@ -191,24 +195,24 @@ def _negotiate(jf: Jellyfin, req: PlaybackRequest, uid: str, iid: str, start_ms:
             if any("/live.m3u8" in (s.get("TranscodingUrl") or "") for s in data.get("MediaSources") or []):
                 # Laufzeit noch unbekannt, die Prüfung eben hat sie erst ermittelt: gleich noch einmal.
                 data = jf.playback_info(uid, iid, ask, device)
-        except JellyfinError as e:
+        except BackendError as e:
             error = e
             continue
         sources = data.get("MediaSources") or []
         src = next((s for s in sources if norm_id(s["Id"]) == version), sources[0] if sources else None)
         if src and (src.get("SupportsDirectPlay") or src.get("TranscodingUrl")):
             return data, src
-        error = JellyfinError(415 if src else 404)
+        error = BackendError(415 if src else 404)
     raise error
 
 
-def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability | None = None) -> Playback:
+def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | None = None) -> Playback:
     uid, iid = norm_id(req.profile_id), norm_id(req.item_id)
     item = jf.item(uid, iid)
     if item.get("Type") == "Series":
         episode = jf.next_up(uid, iid)
         if not episode:
-            raise JellyfinError(404)
+            raise BackendError(404)
         item = jf.item(uid, norm_id(episode["Id"]))
         iid = norm_id(item["Id"])
     info = card(item)
@@ -265,7 +269,7 @@ def open_playback(jf: Jellyfin, req: PlaybackRequest, availability: Availability
     )
 
 
-def _trickplay(jf: Jellyfin, iid: str, sid: str) -> Trickplay | None:
+def _trickplay(jf: Lotse, iid: str, sid: str) -> Trickplay | None:
     if not hasattr(jf, "trickplay_info"):
         return None
     i = jf.trickplay_info(iid, sid)
@@ -275,7 +279,7 @@ def _trickplay(jf: Jellyfin, iid: str, sid: str) -> Trickplay | None:
                      url_template=f"/api/v1/trickplay/{iid}/{sid}/{{n}}.jpg")
 
 
-def _extras(jf: Jellyfin, item: dict) -> dict:
+def _extras(jf: Lotse, item: dict) -> dict:
     """Intro und Abspann in einem Aufruf (nur mit dem Medienlotsen und nur bei Folgen)."""
     if item.get("Type") != "Episode" or not hasattr(jf, "folge_extras"):
         return {}
@@ -296,12 +300,8 @@ def intro_of(extras: dict) -> Intro | None:
     return Intro(start_ms=int(zeiten["von"] * 1000), end_ms=int(zeiten["bis"] * 1000))
 
 
-def save_progress(jf: Jellyfin, req: ProgressRequest) -> ProgressResult:
-    """Schreibt die Position in die Nutzerdaten des Profils.
-
-    Jellyfin ordnet API-Key-Sitzungen keinem Benutzer zu. /Sessions/Playing würde den
-    Fortschritt daher nicht am Profil speichern, /UserItems/…/UserData tut es.
-    """
+def save_progress(jf: Lotse, req: ProgressRequest) -> ProgressResult:
+    """Schreibt die Position in die Nutzerdaten des Profils."""
     uid, iid = norm_id(req.profile_id), norm_id(req.item_id)
     try:  # erst speichern: Die Oberfläche lädt gleich nach dem Stopp neu
         return _save_position(jf, req, uid, iid)
@@ -309,7 +309,7 @@ def save_progress(jf: Jellyfin, req: ProgressRequest) -> ProgressResult:
         _release(jf, req, iid)
 
 
-def _release(jf: Jellyfin, req: ProgressRequest, iid: str) -> None:
+def _release(jf: Lotse, req: ProgressRequest, iid: str) -> None:
     """Transkodierung am Leben halten oder beenden."""
     device, _, play_session = (req.session_id or "").partition(".")
     if not re.fullmatch(r"[0-9a-f]{32}", play_session):
@@ -319,11 +319,11 @@ def _release(jf: Jellyfin, req: ProgressRequest, iid: str) -> None:
             jf.report_stopped(device, iid, play_session)
         else:
             jf.report_ping(device, play_session)
-    except JellyfinError:
-        pass  # Jellyfin räumt Transkodierungen auch selbst auf
+    except BackendError:
+        pass  # Umwandlungen räumt der Unterbau auch selbst auf
 
 
-def _save_position(jf: Jellyfin, req: ProgressRequest, uid: str, iid: str) -> ProgressResult:
+def _save_position(jf: Lotse, req: ProgressRequest, uid: str, iid: str) -> ProgressResult:
     if req.event == "start" or req.position_ms is None or req.position_ms < MIN_RESUME_MS:
         return ProgressResult(saved=False)
     duration = req.duration_ms or to_ms(jf.item(uid, iid).get("RunTimeTicks")) or 0
