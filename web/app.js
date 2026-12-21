@@ -119,7 +119,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "tv"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
