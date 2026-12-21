@@ -51,7 +51,15 @@ function refocus() {
   const el = key && current.el.querySelector(`[data-key="${CSS.escape(key)}"]`);
   el ? focus(el, true) : focusFirst();
 }
-const message = (text, action) => h("section", { class: "screen center" }, h("h1", {}, text),
+// Verständlicher Text statt roher Serverantwort; die Rohfassung bleibt als kleine Zeile darunter (hilft bei der Fehlersuche).
+const friendly = (e) => {
+  const raw = e && e.message ? e.message : "";
+  if (e && e.status === 0) return { text: "Keine Verbindung zum Server", hint: "Prüfe das Netzwerk und versuche es erneut." };
+  if (e && (e.status === 404 || e.status === 400 || e.status === 422)) return { text: "Das gibt es nicht mehr oder ist für dieses Profil nicht verfügbar.", hint: raw };
+  if (e && e.status >= 500) return { text: "Der Server hat ein Problem", hint: "Versuche es gleich noch einmal." + (raw && raw !== "Der Server meldet einen Fehler" ? " (" + raw + ")" : "") };
+  return { text: raw || "Etwas ist schiefgegangen", hint: "" };
+};
+const message = (text, action, hint) => h("section", { class: "screen center" }, h("h1", {}, text), hint ? h("p", { class: "hint" }, hint) : null,
   h("div", { class: "buttons", "data-nav": "x", style: { marginTop: "2rem" } }, action));
 
 async function render() {
@@ -74,7 +82,7 @@ async function render() {
     return await showStart(kind, kind && new URLSearchParams(location.hash.split("?")[1]).get("genre"), fresh);
   } catch (e) {
     if (!fresh()) return;
-    mount("error", message(e.message, [button("Erneut versuchen", render, { icon: "restart" }), button("Zur Startseite", () => go("#/", true), { icon: "home" })]));
+    { const f = friendly(e); mount("error", message(f.text, [button("Erneut versuchen", render, { icon: "restart" }), button("Zur Startseite", () => go("#/", true), { icon: "home" })], f.hint)); }
     focusFirst();
   }
 }
