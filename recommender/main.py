@@ -388,6 +388,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def progress(body: m.ProgressRequest) -> m.ProgressResult:
         iid, uid = item_id(body.item_id), user_id(body.profile_id)
         result = save_progress(jf, body)
+        if body.event == "stop" and body.next_pressed and body.position_ms and body.duration_ms and hasattr(jf, "abspann_lernen"):
+            jf.abspann_lernen(iid, body.position_ms, body.duration_ms)
         if result.played:
             svc.mark(uid, iid, played=True)  # „Weiterschauen“ wird ohnehin frisch gelesen
         add = getattr(jf, "sehzeit", None)

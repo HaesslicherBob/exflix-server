@@ -184,7 +184,7 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path == "/intern/wuensche":
             Medienlotse.schreib.append((self.path, body))
             return self._json({"id": 5, "wuensche": WUENSCHE})
-        if self.path.endswith("/sehzeit"):
+        if self.path.endswith("/sehzeit") or self.path == "/intern/abspann":
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
         if self.path == "/intern/geraete/pruefen":
@@ -402,6 +402,15 @@ def test_sehzeit_sperrt_start_und_meldet_rest(client):
         assert client.post("/api/v1/progress", json={**kopf, "event": "stop", "position_ms": 70_000}).json()["time_left_s"] is None
     finally:
         ZEIT.update(rest_s=None, text=None)
+
+
+def test_naechste_folge_meldet_abspann(client):
+    Medienlotse.schreib.clear()
+    kopf = {"item_id": M, "profile_id": U, "session_id": "sitzung-2", "event": "stop", "position_ms": 1_400_000, "duration_ms": 1_500_000}
+    client.post("/api/v1/progress", json=kopf)
+    assert not any(p == "/intern/abspann" for p, _ in Medienlotse.schreib), "ohne Klick wird nichts gemeldet"
+    client.post("/api/v1/progress", json={**kopf, "next_pressed": True})
+    assert [b for p, b in Medienlotse.schreib if p == "/intern/abspann"] == [{"titel": M, "position_ms": 1_400_000, "dauer_ms": 1_500_000}]
 
 
 def test_wunschliste(client):
