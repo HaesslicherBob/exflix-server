@@ -11,7 +11,7 @@ Android TV soll dieselbe API nutzen.
 
 ```
 recommender/
-  main.py         Server: API v1, alte Endpunkte der TV-App v0.1.x, Weboberfläche
+  main.py         Server: API v1, Geräte-Zugang, Weboberfläche
   models.py       Pydantic-Modelle der API
   present.py      Katalogdaten -> anzeigefertige Karten und Texte
   recommender.py  Welche Titel in welche Zeile kommen
@@ -47,3 +47,11 @@ LOTSE_URL=… LOTSE_TOKEN=… .venv/bin/uvicorn --factory recommender.main:app -
 
 `APP_NAME` (`Exflix`, einzige Stelle für den Namen), `LOTSE_URL`, `LOTSE_TOKEN` (Pflicht), `TMDB_API_KEY` (optional), `TMDB_LANGUAGE` (`de-DE`), `RATING_SOURCE` (`imdb` Standard, sonst `tmdb`; Bewertung für Anzeige „IMDb 8,7“, Sortierung und Filter, fehlt die IMDb-Note, gilt TMDB), `TRAILER_MODE` (`off` Standard, `embed` = YouTube-Einbettung, `stream` = zusätzlich `TRAILER_STREAM_URL` mit `{key}`; braucht `TMDB_API_KEY`),
 `REC_DATA`, `REC_REFRESH_INTERVAL` (600 Sekunden)
+
+## Sicherheit
+
+- **Geräte-Zugang:** Ohne freigegebenes Gerät liefert die API nichts (Ausnahmen: Anmeldung des Geräts, Name im Status, App-Update, `/healthz`). Freigabe im Medienlotsen unter „Geräte“ (siehe `API.md`, Abschnitt Zugang). Neue Routen sind automatisch geschützt, ein Test prüft jede Route in `app.openapi()` gegen Aufrufe ohne Gerät.
+- **PIN je Profil:** wird im Medienlotsen mit scrypt gespeichert und dort gegen Raten gesperrt (je Profil und Gerät 5 Versuche, je Profil 20, danach wachsende Pause, dauerhaft gespeichert). Eine richtige PIN schaltet das Profil auf diesem Gerät 12 Stunden frei; vorher antwortet der Server mit 423.
+- **Kindergeräte:** Im Medienlotsen kann ein Gerät auf bestimmte Profile beschränkt werden. Es sieht und öffnet nur diese. Ohne diese Beschränkung kann jedes Gerät in jedes Profil ohne PIN wechseln (auch aus dem Zeitlimit eines Kinderprofils heraus); wer das nicht will, gibt dem Kindergerät nur das Kinderprofil.
+- **Update-Prüfsumme:** `/api/v1/app/update` liefert die Unterschrift des Herausgebers (`scripts/publish-update.sh` der TV-App). Die App prüft sie mit dem Zertifikat, mit dem sie installiert ist. Der Server allein kann keine fremde APK unterschieben.
+- **Nicht gelöst:** Der Server spricht HTTP. Im Heimnetz lesen Mitlesende Schlüssel und PIN mit; für den Zugriff von außen gehört ein HTTPS-Proxy davor (die TV-App erlaubt http nur für Adressen im Heimnetz). Der Medienlotse liefert Dateien unter `/p/<Marke>` ohne Anmeldung aus (die Marke ist 128 Bit zufällig und steht in den STRM-Dateien); wer sie kennt, kann die Datei abrufen.

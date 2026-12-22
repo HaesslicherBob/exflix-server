@@ -26,6 +26,32 @@ class PinRequest(BaseModel):
     pin: str = Field("", max_length=32)
 
 
+class AuthStart(BaseModel):
+    name: str = Field("Gerät", max_length=40, description="Name, unter dem das Gerät in der Verwaltung erscheint")
+
+
+class AuthStarted(BaseModel):
+    code: str = Field(description="Wird auf dem Gerät angezeigt; ein Administrator gibt ihn im Medienlotsen ein")
+    poll: str = Field(description="Geheimnis zum Abfragen der Freigabe; nur das Gerät kennt es")
+    expires_in: int
+    interval: int = Field(description="Sekunden zwischen zwei Abfragen")
+
+
+class AuthPoll(BaseModel):
+    poll: str = Field(max_length=100)
+    cookie: bool = Field(False, description="Browser: Schlüssel als HttpOnly-Cookie statt in der Antwort")
+
+
+class AuthResult(BaseModel):
+    status: Literal["wartet", "ok", "abgelaufen", "unbekannt"]
+    token: str | None = Field(None, description="Schlüssel des Geräts (nur einmal, nur ohne `cookie`)")
+
+
+class Me(BaseModel):
+    name: str
+    profile_ids: list[str]
+
+
 class PinResult(BaseModel):
     ok: bool
     wait_s: int = Field(0, description="Nach zu vielen Fehlversuchen: so viele Sekunden warten")

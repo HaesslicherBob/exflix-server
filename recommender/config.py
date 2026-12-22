@@ -31,3 +31,6 @@ RATING_SOURCE = os.environ.get("RATING_SOURCE", "imdb").strip().lower()
 
 # Ablage der APK-Dateien für die Selbstaktualisierung der TV-App (<App-ID>.apk + <App-ID>.json)
 APP_UPDATE_DIR = os.environ.get("APP_UPDATE_DIR", str(DATA_DIR / "apk"))
+
+# Nur für Tests: Senderlogos auch von lokalen Adressen holen (sonst werden nur öffentliche Rechner angefragt)
+LOGO_INTERN = os.environ.get("LOGO_INTERN", "").strip() == "1"

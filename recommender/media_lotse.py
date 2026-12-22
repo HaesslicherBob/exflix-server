@@ -6,16 +6,20 @@ bei HLS stehen die Segmente unter `/hls/<id>/<sitzung>/<name>`, weil Player die 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import re
+import socket
 import time
 import urllib.error
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
+from . import config, zugang as z
 from .lotse import Lotse
 from .backend import item_id
 
@@ -25,6 +29,18 @@ log = logging.getLogger("uvicorn.error")
 
 def _zeit() -> str:
     return time.strftime("%d.%m. %H:%M:%S")
+
+
+def _oeffentlich(url: str) -> bool:
+    """Zeigt die Adresse auf einen öffentlichen Rechner? Loopback, Heimnetz und Link-Local zählen nicht (außer `LOGO_INTERN`, nur für Tests)."""
+    if config.LOGO_INTERN:
+        return True
+    try:
+        host = urlsplit(url).hostname or ""
+        adressen = {ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host, None)}
+    except (ValueError, OSError):
+        return False
+    return bool(adressen) and all(a.is_global for a in adressen)
 
 
 _SID = re.compile(r"[0-9a-f]{16}")
@@ -152,6 +168,7 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
 
     def live_profil(profile_id: str) -> None:
         uid = item_id(profile_id)
+        z.freies_profil(z.aktuell.get(), uid)
         if not lotse.live_erlaubt(uid):
             raise HTTPException(403, "Live-TV gibt es für dieses Profil nicht")
 
@@ -179,8 +196,10 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             raise HTTPException(404, "Kein Logo")
         z = logos.get(kanal)
         if not z or z[0] < time.monotonic() - 86400:
+            if not await asyncio.to_thread(_oeffentlich, k["logo"]):
+                raise HTTPException(404, "Kein Logo")       # Logo-Adressen kommen vom Anbieter: nichts im eigenen Netz abrufen (SSRF)
             try:
-                async with httpx.AsyncClient(timeout=10, follow_redirects=True) as c:
+                async with httpx.AsyncClient(timeout=10, follow_redirects=False) as c:
                     up = await c.get(k["logo"], headers={"Accept": "image/*"})
             except httpx.HTTPError:
                 raise HTTPException(404, "Logo nicht erreichbar") from None

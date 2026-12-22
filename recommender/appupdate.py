@@ -1,7 +1,12 @@
 """Selbstaktualisierung der TV-App: der Server hält die neueste APK bereit.
 
 Ablage in `config.APP_UPDATE_DIR` (Standard `<Daten>/apk`): je App-ID eine `<app-id>.apk` und eine
-`<app-id>.json` mit `version_code`, `version_name` und optional `notes`.
+`<app-id>.json` mit `version_code`, `version_name`, `signature` und optional `notes`.
+
+Diese Adressen sind ohne Geräte-Anmeldung erreichbar (eine App ohne Schlüssel muss sich noch aktualisieren können). Dem Server
+muss die App deshalb nicht vertrauen: `signature` ist die Unterschrift des Herausgebers (mit dem Signaturschlüssel der App, siehe
+`scripts/publish-update.sh` der TV-App) über App-Kennung, Versionscode, Größe und SHA-256. Die App prüft sie mit dem Zertifikat, mit dem
+sie selbst installiert ist, und prüft, dass die geladene APK vom selben Zertifikat stammt. Eine untergeschobene Datei fällt auf.
 """
 from __future__ import annotations
 
@@ -53,7 +58,8 @@ def build_router() -> APIRouter:
         except (ValueError, KeyError, TypeError):
             raise HTTPException(404, "Keine Aktualisierung hinterlegt")
         return {"version_code": code, "version_name": name, "notes": str(info.get("notes") or ""),
-                "size": apk.stat().st_size, "sha256": _sha256(apk), "url": f"/api/v1/app/apk/{app}.apk"}
+                "size": apk.stat().st_size, "sha256": _sha256(apk), "url": f"/api/v1/app/apk/{app}.apk",
+                "signature": str(info["signature"]) if isinstance(info.get("signature"), str) else None}
 
     @r.get("/apk/{app}.apk")
     def download(app: str) -> FileResponse:

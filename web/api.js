@@ -2,14 +2,15 @@
 async function call(path, options) {
   let res;
   try {
-    res = await fetch("/api/v1" + path, options);
+    // X-Exflix: Ohne diesen Kopf nimmt der Server keine Änderungen aus dem Browser an (Schutz vor fremden Seiten).
+    res = await fetch("/api/v1" + path, { ...options, headers: { "X-Exflix": "1", ...(options && options.headers) } });
   } catch {
     throw Object.assign(new Error("Keine Verbindung zum Server"), { status: 0 });
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const text = typeof data.detail === "string" ? data.detail : "Der Server meldet einen Fehler";
-    throw Object.assign(new Error(text), { status: res.status });
+    throw Object.assign(new Error(text), { status: res.status, device: res.headers.get("X-Exflix-Fehler") === "geraet" });
   }
   return data;
 }
@@ -26,6 +27,10 @@ const pid = () => "profile_id=" + session.profile.id;
 export const api = {
   profiles: () => call("/profiles"),
   checkPin: (id, pin) => post(`/profiles/${id}/pin`, { pin }),
+  lockProfile: (id) => post(`/profiles/${id}/lock`, {}, true).catch(() => {}),
+  authStart: (name) => post("/auth/start", { name }),
+  authPoll: (poll) => post("/auth/poll", { poll, cookie: true }),
+  me: () => call("/me"),
   home: () => after(`/home?${pid()}`),
   item: (id) => after(`/items/${id}?${pid()}`),
   person: (id) => call(`/persons/${id}?${pid()}`),

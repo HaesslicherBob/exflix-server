@@ -1,6 +1,7 @@
 """TMDB-Client fuer Trends und aehnliche Titel (optional, braucht API-Key)."""
 from __future__ import annotations
 
+import re
 import json
 import urllib.parse
 import urllib.request
@@ -8,6 +9,12 @@ from typing import Any
 
 API = "https://api.themoviedb.org/3"
 KINDS = {"movie": "Movie", "tv": "Series"}
+
+
+
+def valid_youtube_key(key: object) -> bool:
+    """Die Kennung kommt von TMDB und landet in Adressen: nur das, was eine YouTube-Kennung sein kann."""
+    return isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{5,32}", key) is not None
 
 
 class Tmdb:

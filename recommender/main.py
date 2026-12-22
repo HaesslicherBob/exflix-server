@@ -11,12 +11,13 @@ from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, config, models as m
-from .index import Index, split_genres
+from .index import Index
 from .backend import BackendError, item_id, norm_id
 from .appupdate import build_router as build_update_router
 from .catalog import Catalog
@@ -24,10 +25,11 @@ from .library import BadFilter, Library, distinct
 from .lotse import NichtUmgesetzt
 from .media_lotse import build_router as build_lotse_router
 from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
-from .present import card, clean_name, detail, distinct_sources, episode_label, flags, person_detail, profile
+from .present import card, detail, distinct_sources, flags, person_detail, profile
 from .recommender import Recommender
 from .service import Service
-from .tmdb import Tmdb
+from .tmdb import Tmdb, valid_youtube_key
+from . import zugang as z
 
 if TYPE_CHECKING:
     from .lotse import Lotse
@@ -55,12 +57,13 @@ class WebFiles(StaticFiles):
 
 
 def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
-               catalog_path: Path | None = None, *, media_router) -> FastAPI:
+               catalog_path: Path | None = None, *, media_router, zugang: z.Zugang | None = None) -> FastAPI:
     catalog = Catalog(jf, catalog_path)
     library = Library(jf, catalog)
     svc = Service(jf, Recommender(jf, index, tmdb, library), library, refresh_interval)
     media, client = media_router
     availability = Availability(jf)
+    auth = zugang or z.Zugang(jf)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -71,8 +74,10 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         svc.stop()
         await client.aclose()
 
-    app = FastAPI(title=config.APP_NAME, version=__version__, lifespan=lifespan)
+    # Keine Selbstbeschreibung (/docs, /openapi.json) für Unbefugte: Die API ist nur für freigegebene Geräte da.
+    app = FastAPI(title=config.APP_NAME, version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.service = svc
+    app.state.zugang = auth
 
     @app.exception_handler(BackendError)
     async def backend_error(_: Request, e: BackendError) -> JSONResponse:
@@ -94,10 +99,27 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     async def bad_filter(_: Request, e: BadFilter) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, 400)
 
+    async def geraet_pflicht(request: Request) -> dict:
+        """Jede Anfrage braucht ein freigegebenes Gerät (Kopf `Authorization: Bearer …` oder Cookie)."""
+        token, cookie = z.schluessel_von(request)
+        dev = await run_in_threadpool(auth.pruefen, token)
+        if dev is None:
+            raise HTTPException(401, "Dieses Gerät ist nicht freigegeben", headers={"X-Exflix-Fehler": "geraet"})
+        # Cookie-Anmeldung: Änderungen nur mit eigenem Kopf, den fremde Seiten nicht mitschicken können (CSRF)
+        if cookie and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-exflix") != "1":
+            raise HTTPException(403, "Ungültige Anfrage")
+        z.aktuell.set(dev)
+        request.state.token = token
+        return dev
+
+    geraet = Depends(geraet_pflicht)
+
     def user_id(value: str) -> str:
+        """Profilkennung prüfen: bekannt, für dieses Gerät erlaubt und (mit PIN) auf diesem Gerät freigeschaltet."""
         uid = item_id(value)
         if svc.known_users and uid not in svc.known_users:
             raise HTTPException(404, "Unbekanntes Profil")
+        z.freies_profil(z.aktuell.get(), uid)
         return uid
 
     def home_of(uid: str) -> tuple[m.Home, dict[str, dict]]:
@@ -113,13 +135,54 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
 
     # ---- API v1 ------------------------------------------------------------
 
-    v1 = APIRouter(prefix="/api/v1")
+    v1 = APIRouter(prefix="/api/v1", dependencies=[geraet])
+    offen = APIRouter(prefix="/api/v1")      # ohne Gerät erreichbar: Anmeldung des Geräts, Status (nur Name), App-Update
 
-    @v1.get("/status", tags=["System"])
-    def status() -> m.Status:
+    @offen.get("/status", tags=["System"])
+    async def status(request: Request) -> m.Status:
+        try:
+            await geraet_pflicht(request)
+        except HTTPException:     # ohne Gerät nur das, was die Anmeldeseite zeigt
+            return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=None, last_error=None,
+                            index={}, tmdb=False, trailers="off")
         return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=svc.last_refresh,
                         last_error=svc.last_error, index=index.stats(), tmdb=tmdb.enabled,
                         trailers=trailer_mode())
+
+    @offen.post("/auth/start", tags=["Gerät"])
+    def auth_start(request: Request, body: m.AuthStart) -> m.AuthStarted:
+        """Ein Gerät fragt an: Es zeigt den Code, ein Administrator gibt ihn im Medienlotsen frei."""
+        ip = request.client.host if request.client else "?"
+        if not auth.anfrage_erlaubt(ip):
+            raise HTTPException(429, "Zu viele Anfragen. Bitte in ein paar Minuten noch einmal versuchen.")
+        try:
+            r = jf.geraet_anfrage(body.name.strip() or "Gerät", ip)
+        except urllib.error.HTTPError as e:
+            raise HTTPException(429 if e.code == 429 else 502, "Zurzeit keine neue Anfrage möglich") from None
+        return m.AuthStarted(code=r["code"], poll=r["geheim"], expires_in=int(r["gueltig_s"]), interval=3)
+
+    @offen.post("/auth/poll", tags=["Gerät"])
+    def auth_poll(request: Request, response: Response, body: m.AuthPoll) -> m.AuthResult:
+        """Das Gerät fragt nach der Freigabe. Mit `cookie` (Browser) landet der Schlüssel im Cookie, sonst in der Antwort (TV-App)."""
+        r = jf.geraet_abfrage(body.poll)
+        if r.get("status") != "ok":
+            return m.AuthResult(status=r.get("status") or "unbekannt")
+        if body.cookie:
+            response.set_cookie(z.COOKIE, r["token"], max_age=400 * 86400, httponly=True, samesite="strict",
+                                secure=request.url.scheme == "https", path="/")
+            return m.AuthResult(status="ok")
+        return m.AuthResult(status="ok", token=r["token"])
+
+    @offen.post("/auth/logout", tags=["Gerät"])
+    def auth_logout(response: Response) -> dict:
+        """Nur der Browser vergisst seinen Schlüssel; freigegeben bleibt das Gerät, bis es im Medienlotsen entfernt wird."""
+        response.delete_cookie(z.COOKIE, path="/")
+        return {"ok": True}
+
+    @v1.get("/me", tags=["Gerät"])
+    def me(request: Request) -> m.Me:
+        dev = z.aktuell.get() or {}
+        return m.Me(name=dev.get("name", ""), profile_ids=dev.get("sichtbar", []))
 
     def trailer_mode() -> str:
         mode = config.TRAILER_MODE
@@ -151,6 +214,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         if not found:
             raise HTTPException(404, "Kein Trailer gefunden")
         key = found["key"]
+        if not valid_youtube_key(key):
+            raise HTTPException(404, "Kein Trailer gefunden")
         return m.Trailer(key=key, name=found["name"], language=found["language"],
                          embed_url=f"https://www.youtube-nocookie.com/embed/{key}?autoplay=1&rel=0",
                          watch_url=f"https://www.youtube.com/watch?v={key}",
@@ -158,19 +223,35 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
 
     @v1.get("/profiles", tags=["Profile"])
     def profiles() -> list[m.Profile]:
-        return [profile(n, u) for n, u in enumerate(jf.users())]
+        dev = z.aktuell.get() or {}
+        sichtbar = set(dev.get("sichtbar", []))
+        return [profile(n, u) for n, u in enumerate(jf.users()) if norm_id(u["Id"]) in sichtbar]
 
     @v1.post("/profiles/{id}/pin", tags=["Profile"])
-    def profile_pin(id: str, body: m.PinRequest) -> m.PinResult:
-        """PIN eines Profils prüfen. Schützt nur den Wechsel in das Profil (kein Login); der Medienlotse sperrt nach Fehlversuchen."""
-        uid = user_id(id)
-        pruefen = getattr(jf, "pin_pruefen", None)
-        if pruefen is None:
-            return m.PinResult(ok=True)
-        r = pruefen(uid, body.pin)
+    def profile_pin(id: str, body: m.PinRequest, request: Request) -> m.PinResult:
+        """PIN eines Profils prüfen. Der Medienlotse sperrt nach Fehlversuchen; bei richtiger PIN gilt das Profil auf diesem Gerät als freigeschaltet."""
+        uid = item_id(id)
+        if svc.known_users and uid not in svc.known_users:
+            raise HTTPException(404, "Unbekanntes Profil")
+        dev = z.aktuell.get() or {}
+        z.sichtbares_profil(dev, uid)
+        try:
+            r = jf.pin_pruefen(uid, body.pin, dev.get("id", ""))
+        except urllib.error.HTTPError as e:
+            raise HTTPException(403 if e.code == 403 else 502, "Dieses Profil ist auf diesem Gerät nicht erlaubt" if e.code == 403 else "Medienlotse nicht erreichbar") from None
+        auth.vergessen(request.state.token)      # die Freischaltung gilt ab sofort
         wait = int(r.get("warten") or 0)
         return m.PinResult(ok=bool(r.get("ok")), wait_s=wait,
                            message=None if r.get("ok") else (f"Zu viele Versuche. Bitte {wait} Sekunden warten." if wait else "Falsche PIN."))
+
+    @v1.post("/profiles/{id}/lock", tags=["Profile"])
+    def profile_lock(id: str, request: Request) -> dict:
+        """Beim Wechsel zu einem anderen Profil: das verlassene Profil mit PIN wieder sperren."""
+        uid = item_id(id)
+        z.sichtbares_profil(z.aktuell.get(), uid)
+        jf.profil_sperren(uid, (z.aktuell.get() or {}).get("id", ""))
+        auth.vergessen(request.state.token)
+        return {"ok": True}
 
     @v1.get("/home", tags=["Start"], responses={503: {"description": "Startseite wird vorbereitet"}})
     def home(profile_id: str) -> m.Home:
@@ -469,58 +550,15 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
                          else "Noch keine Favoriten. Wähle bei einem Film oder einer Serie „Zu Favoriten“.")
 
     app.include_router(v1)
-    app.include_router(media)
+    app.include_router(offen)
+    app.include_router(media, dependencies=[geraet])
     app.include_router(build_update_router())
 
-    # ---- Alte Endpunkte (TV-App v0.1.x) ------------------------------------
-
-    def legacy_item(c: m.Card, raw: dict, base: str) -> dict:
-        ids, src = raw.get("ProviderIds") or {}, index.by_id.get(c.id) or {}
-        name = episode_label(raw) if c.type == "episode" else c.title
-        return {
-            "id": c.id, "name": name, "type": raw.get("Type"),
-            "series_name": clean_name(raw["SeriesName"]) if raw.get("SeriesName") else None,
-            "year": c.year, "genres": c.genres or split_genres(src.get("genres")),
-            "tmdb": ids.get("Tmdb"), "imdb": ids.get("Imdb"),
-            # Leerer Text statt null: Androids optString() macht aus null das Wort "null".
-            "image_url": f"{base}{c.images.poster or c.images.card}&w=400" if c.images.poster or c.images.card else "",
-            "backdrop_url": f"{base}{c.images.backdrop}&w=1280" if c.images.backdrop else "",
-        }
+    # ---- System ------------------------------------------------------------
 
     @app.get("/healthz", tags=["System"])
     def healthz() -> dict:
         return {"ok": True}
-
-    @app.get("/api/status", tags=["Alt (TV-App v0.1)"], deprecated=True)
-    def old_status() -> dict:
-        return {"index": index.stats(), "tmdb": tmdb.enabled,
-                "service": {"last_refresh": svc.last_refresh, "last_error": svc.last_error,
-                            "users_cached": len(svc.homes), "index_items": len(index.by_id)}}
-
-    @app.get("/api/users", tags=["Alt (TV-App v0.1)"], deprecated=True)
-    def old_users() -> list[dict]:
-        return [{"id": norm_id(u["Id"]), "name": u["Name"]} for u in jf.users()]
-
-    @app.get("/api/rows", tags=["Alt (TV-App v0.1)"], deprecated=True)
-    def old_rows(request: Request, userId: str) -> list[dict]:
-        home, raw = home_of(user_id(userId))
-        base = str(request.base_url).rstrip("/")
-        rows: list[dict] = [{"id": r.id, "title": r.title,
-                             "items": [legacy_item(c, raw[c.id], base) for c in r.items if c.id in raw]}
-                            for r in home.rows]
-        return rows + [{"generated_at": home.generated_at}]
-
-    @app.get("/api/play", tags=["Alt (TV-App v0.1)"], deprecated=True)
-    def old_play(request: Request, id: str, userId: str) -> dict:
-        uid = user_id(userId)
-        data = jf.item(uid, item_id(id))
-        if data.get("Type") == "Series":
-            data = jf.next_up(uid, item_id(id))
-            if not data:
-                raise HTTPException(404, "Keine Episode gefunden")
-        c = card(data)
-        return {"item_id": c.id, "name": f"{c.title} – {c.subtitle}" if c.subtitle else c.title,
-                "stream_url": f"{str(request.base_url).rstrip('/')}/api/v1/stream/{c.id}"}
 
     # ---- Weboberfläche -----------------------------------------------------
 

@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
+from recommender import config
 from recommender.index import Index
 from recommender.lotse import Lotse
 from recommender.main import create_app
@@ -16,6 +17,13 @@ from tests.lotse_fake import katalog_antwort
 from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1
 
 U = "0f" * 16
+PIN_PROFIL = "2" * 32
+GERAETE = {          # Schlüssel -> Antwort von /intern/geraete/pruefen
+    "tv-schluessel": {"id": "g1", "name": "TV", "sichtbar": [U, PIN_PROFIL], "zugriff": [U]},
+    "kind-schluessel": {"id": "g2", "name": "Kinderzimmer", "sichtbar": [U], "zugriff": [U]},
+}
+ANFRAGEN = {"geheim-ok": {"status": "ok", "token": "neuer-schluessel"}, "geheim-wartet": {"status": "wartet"}}
+HEADER = {"Authorization": "Bearer tv-schluessel"}
 BILDER = []
 ZEIT = {"rest_s": None, "text": None}
 WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
@@ -179,8 +187,22 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.endswith("/sehzeit"):
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
-        if self.path == f"/intern/profil/{'2' * 32}/pin":
+        if self.path == "/intern/geraete/pruefen":
+            g = GERAETE.get(body.get("token"))
+            return self._json(g, 200) if g else self._json({"detail": "Unbekanntes Gerät"}, 401)
+        if self.path == "/intern/geraete/anfrage":
+            Medienlotse.schreib.append((self.path, body))
+            return self._json({"code": "ABCD-EFGH", "geheim": "geheim-wartet", "gueltig_s": 600})
+        if self.path == "/intern/geraete/abfrage":
+            return self._json(ANFRAGEN.get(body.get("geheim"), {"status": "unbekannt"}))
+        if self.path == f"/intern/profil/{PIN_PROFIL}/pin":
+            Medienlotse.schreib.append((self.path, body))
+            if body["pin"] == "1234":
+                GERAETE["tv-schluessel"]["zugriff"] = [U, PIN_PROFIL]
             return self._json({"ok": body["pin"] == "1234", "warten": 30 if body["pin"] == "gesperrt" else 0})
+        if self.path == f"/intern/profil/{PIN_PROFIL}/sperren":
+            GERAETE["tv-schluessel"]["zugriff"] = [U]
+            return self._json({"ok": True})
         if self.path == "/intern/kanaele/3/wechseln":
             Medienlotse.schreib.append((self.path, body))
             return self._json({"detail": "weg"}, 409 if body["stream"] == 12 else 404 if body["stream"] == 13 else 200)
@@ -209,13 +231,16 @@ def client(tmp_path_factory):
     lotse = Lotse(f"http://127.0.0.1:{server.server_port}", "geheim")
     app = create_app(lotse, Index().load_data(lotse.index_daten()), Tmdb(""), 600, tmp_path_factory.mktemp("d") / "catalog.json",
                      media_router=build_router(lotse))
-    with TestClient(app) as c:
+    stoer = pytest.MonkeyPatch()
+    stoer.setattr(config, "LOGO_INTERN", True)       # das Logo des Test-Medienlotsen liegt auf 127.0.0.1
+    with TestClient(app, headers=HEADER) as c:
         for _ in range(100):
             if app.state.service.ready:
                 break
             time.sleep(0.05)
         assert app.state.service.ready, app.state.service.last_error
         yield c
+    stoer.undo()
     server.shutdown()
 
 
@@ -526,3 +551,117 @@ def test_trailer_ohne_treffer_ist_404(client, monkeypatch):
     monkeypatch.setattr(config, "TRAILER_MODE", "embed")
     _tmdb_videos(monkeypatch, {})
     assert client.get(f"/api/v1/items/{"3" * 32}/trailer", params={"profile_id": U}).status_code == 404
+
+# ---- Geräte-Zugang ------------------------------------------------------------------------------------------
+
+def test_ohne_geraet_geht_nichts(client):
+    """Jede Route unter /api (außer Anmeldung des Geräts, Status und App-Update) verlangt ein freigegebenes Gerät; so bleibt es auch bei neuen Routen."""
+    offen = ("/api/v1/auth/", "/api/v1/app/", "/api/v1/status")
+    fremd = TestClient(client.app)       # ohne Schlüssel
+    geprueft = 0
+    for pfad, ops in client.app.openapi()["paths"].items():       # (die Schema-Seite im Netz ist aus, die Beschreibung selbst nicht)
+        if not pfad.startswith("/api/") or pfad.startswith(offen):
+            continue
+        for methode in (m.upper() for m in ops):
+            url = pfad.replace("{id}", M).replace("{kanal}", "3").replace("{wish_id}", "5").replace("{download_id}", "7").replace("{n}", "0") \
+                .replace("{season_id}", "x").replace("{kind}", "movies").replace("{filter_id}", "genre").replace("{version}", M).replace("{index}", "0") \
+                .replace("{path}", "master.m3u8").replace("{action}", "pause")
+            r = fremd.request(methode, url, json={} if methode in ("POST", "PUT", "DELETE") else None)
+            assert r.status_code == 401, f"{methode} {pfad} ist ohne Gerät erreichbar ({r.status_code})"
+            assert r.headers["x-exflix-fehler"] == "geraet"
+            geprueft += 1
+    assert geprueft > 40
+    assert fremd.get("/api/v1/img/" + M, headers={"Authorization": "Bearer falsch"}).status_code == 401
+    assert fremd.get("/api/v1/stream/" + M).status_code == 401, "Originaldatei nur mit Gerät"
+    for alt in ("/api/users", "/api/rows?userId=x", "/api/play?id=x&userId=y", "/api/status"):
+        assert fremd.get(alt).status_code == 404, f"alter Endpunkt {alt} muss weg sein"
+    for doku in ("/docs", "/redoc", "/openapi.json"):
+        assert fremd.get(doku).status_code == 404
+    assert fremd.get("/healthz").json() == {"ok": True} and fremd.get("/").status_code == 200
+
+
+def test_status_ohne_geraet_zeigt_nur_den_namen(client):
+    fremd = TestClient(client.app)
+    d = fremd.get("/api/v1/status").json()
+    assert d["name"] and d["index"] == {} and d["last_error"] is None and d["tmdb"] is False
+    assert client.get("/api/v1/status").json()["index"] != {}
+
+
+def test_geraet_anmelden_per_code(client):
+    fremd = TestClient(client.app)
+    r = fremd.post("/api/v1/auth/start", json={"name": "Wohnzimmer"})
+    assert r.status_code == 200 and r.json()["code"] == "ABCD-EFGH" and r.json()["poll"] == "geheim-wartet"
+    assert Medienlotse.schreib[-1][1]["name"] == "Wohnzimmer"
+    assert fremd.post("/api/v1/auth/poll", json={"poll": "geheim-wartet"}).json() == {"status": "wartet", "token": None}
+    assert fremd.post("/api/v1/auth/poll", json={"poll": "irgendwas"}).json()["status"] == "unbekannt"
+    # TV: Schlüssel in der Antwort
+    assert fremd.post("/api/v1/auth/poll", json={"poll": "geheim-ok"}).json() == {"status": "ok", "token": "neuer-schluessel"}
+    # Browser: Schlüssel nur im HttpOnly-Cookie
+    r = fremd.post("/api/v1/auth/poll", json={"poll": "geheim-ok", "cookie": True})
+    assert r.json() == {"status": "ok", "token": None}
+    set_cookie = r.headers["set-cookie"].lower()
+    assert "exflix_geraet=neuer-schluessel" in set_cookie and "httponly" in set_cookie and "samesite=strict" in set_cookie
+
+
+def test_anfragen_je_ip_begrenzt(client):
+    fremd = TestClient(client.app)
+    codes = [fremd.post("/api/v1/auth/start", json={}).status_code for _ in range(8)]
+    assert 4 <= codes.count(200) <= 5 and codes[-1] == 429, codes      # (eine Anfrage hat der Test davor schon verbraucht)
+
+
+def test_cookie_braucht_kopf_fuer_aenderungen(client, monkeypatch):
+    GERAETE["cookie-schluessel"] = {"id": "g3", "name": "Browser", "sichtbar": [U], "zugriff": [U]}
+    b = TestClient(client.app, cookies={"exflix_geraet": "cookie-schluessel"})
+    assert b.get("/api/v1/me").json() == {"name": "Browser", "profile_ids": [U]}
+    assert b.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True}).status_code == 403, "ohne X-Exflix kein Schreiben per Cookie"
+    assert b.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True}, headers={"X-Exflix": "1"}).status_code == 200
+    # Mit Kopf (TV-App) braucht es das nicht
+    assert client.put(f"/api/v1/items/{M}/favorite", json={"profile_id": U, "on": True}).status_code == 200
+
+
+def test_entferntes_geraet_ist_gesperrt(client):
+    GERAETE["wegdamit"] = {"id": "g9", "name": "weg", "sichtbar": [U], "zugriff": [U]}
+    c = TestClient(client.app, headers={"Authorization": "Bearer wegdamit"})
+    assert c.get("/api/v1/me").status_code == 200
+    del GERAETE["wegdamit"]
+    client.app.state.zugang._cache.clear()           # (die Zwischenspeicherzeit abwarten wäre dasselbe)
+    assert c.get("/api/v1/me").status_code == 401
+
+
+def test_profil_mit_pin_ist_serverseitig_gesperrt(client):
+    GERAETE["tv-schluessel"]["zugriff"] = [U]
+    client.app.state.zugang._cache.clear()
+    luke = PIN_PROFIL
+    # PIN-Profil ist sichtbar, aber gesperrt: 423 statt Daten
+    assert [p["id"] for p in client.get("/api/v1/profiles").json()] == [U, luke]
+    r = client.get("/api/v1/home", params={"profile_id": luke})
+    assert r.status_code == 423 and "PIN" in r.json()["detail"]
+    assert client.get("/api/v1/search", params={"profile_id": luke, "q": "matrix"}).status_code == 423
+    assert client.get("/api/v1/live", params={"profile_id": luke}).status_code == 423
+    assert client.post("/api/v1/progress", json={"profile_id": luke, "item_id": M, "event": "stop", "position_ms": 1}).status_code == 423
+    assert client.post("/api/v1/profiles/" + luke + "/pin", json={"pin": "0"}).json()["ok"] is False
+    assert client.get("/api/v1/home", params={"profile_id": luke}).status_code == 423
+    assert client.post("/api/v1/profiles/" + luke + "/pin", json={"pin": "1234"}).json()["ok"] is True
+    assert client.get("/api/v1/search", params={"profile_id": luke, "q": "matrix"}).status_code == 200, "nach der PIN sofort offen"
+    assert client.post("/api/v1/profiles/" + luke + "/lock").json() == {"ok": True}
+    assert client.get("/api/v1/search", params={"profile_id": luke, "q": "matrix"}).status_code == 423, "nach dem Sperren wieder zu"
+
+
+def test_kindergeraet_kennt_andere_profile_nicht(client):
+    k = TestClient(client.app, headers={"Authorization": "Bearer kind-schluessel"})
+    assert [p["id"] for p in k.get("/api/v1/profiles").json()] == [U]
+    assert k.get("/api/v1/home", params={"profile_id": PIN_PROFIL}).status_code == 404
+    assert k.post(f"/api/v1/profiles/{PIN_PROFIL}/pin", json={"pin": "1234"}).status_code == 404, "auch die PIN lässt sich dort nicht probieren"
+    assert k.get("/api/v1/live", params={"profile_id": PIN_PROFIL}).status_code == 404
+
+
+def test_logo_nur_von_oeffentlichen_rechnern():
+    from recommender.media_lotse import _oeffentlich
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(config, "LOGO_INTERN", False)
+    try:
+        for intern in ("http://127.0.0.1/x.png", "http://192.168.1.9:8006/", "http://169.254.169.254/latest", "http://[::1]/", "ftp://x/y", "nichts"):
+            assert not _oeffentlich(intern), intern
+    finally:
+        monkey.undo()
+
