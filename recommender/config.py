@@ -34,3 +34,6 @@ APP_UPDATE_DIR = os.environ.get("APP_UPDATE_DIR", str(DATA_DIR / "apk"))
 
 # Nur für Tests: Senderlogos auch von lokalen Adressen holen (sonst werden nur öffentliche Rechner angefragt)
 LOGO_INTERN = os.environ.get("LOGO_INTERN", "").strip() == "1"
+
+# Wie oft ein Player nach abgelaufener/abgebrochener Sitzung selbst eine neue anfragt, bevor er einen Fehler zeigt.
+PLAYBACK_RETRIES = max(0, int(os.environ.get("PLAYBACK_RETRIES", "3")))

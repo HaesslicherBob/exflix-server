@@ -9,6 +9,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
+from . import config
 from .backend import BackendError, norm_id
 from .models import (Intro, Outro, Playback, Trickplay, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
@@ -266,6 +267,7 @@ def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | 
         intro=intro_of(extras),
         outro=outro_of(extras),
         trickplay=_trickplay(jf, iid, sid),
+        retry_max=config.PLAYBACK_RETRIES,
     )
 
 
