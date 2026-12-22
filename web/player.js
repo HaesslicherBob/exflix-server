@@ -30,27 +30,33 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
           button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
 
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
+  let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
   async function load(choice) {
     const no = ++loadNo;
     finish();
-    busy("Wird geladen …");
+    lastChoice = choice;
+    busy(fails ? "Verbindung wird neu aufgebaut …" : "Wird geladen …");
     waitTimer = setTimeout(() => busy("Die Verbindung zur Quelle wird aufgebaut …"), 4000);
     let data;
     try {
       data = await api.playback({ item_id: itemId, ...choice });
     } catch (e) {
       clearTimeout(waitTimer);
-      return no === loadNo && !closed && fail(e.message);
+      if (no !== loadNo || closed) return;
+      // Mitten in einer Wiederherstellung: Anfrage nach kurzer Pause wiederholen, bis die Versuche aufgebraucht sind.
+      if (fails && fails < retryMax) { fails++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 1000); return; }
+      return fail(e.message);
     }
     clearTimeout(waitTimer);
     if (closed || no !== loadNo) { // inzwischen verlassen: Transkodierung freigeben
       return void api.progress({ item_id: data.item_id, session_id: data.session_id, event: "stop" }, true).catch(() => {});
     }
     info = data;
-    resumeAt = info.start_ms;
+    resumeAt = okFrom = info.start_ms;
+    retryMax = info.retry_max ?? 3;
     started = recovered = false;
     heading.textContent = info.title;
     sub.textContent = info.subtitle || "";
@@ -81,7 +87,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (!d.fatal) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); }
-        else fail("Die Wiedergabe ist fehlgeschlagen.");
+        else recover();
       });
       hls.loadSource(info.url);
       hls.attachMedia(video);
@@ -90,6 +96,17 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       video.addEventListener("loadedmetadata", () => { if (at) video.currentTime = at; }, { once: true });
     }
     video.play().catch((e) => { if (e.name === "NotAllowedError") { overlay.replaceChildren(); draw(); show(); } });
+  }
+
+  // Sitzung abgelaufen oder abgebrochen (z. B. 404 beim HLS-Abruf): wie beim Start aus dem Menü eine neue anfragen,
+  // an der aktuellen Position und mit gleicher Ton- und Untertitelwahl. Erst nach `retry_max` Fehlversuchen in Folge ein Fehler.
+  function recover() {
+    if (closed || !info) return;
+    if (++fails > retryMax) { fails = 0; return fail("Die Wiedergabe ist fehlgeschlagen."); }
+    const audio = info.audio_tracks.find((t) => t.selected)?.index;
+    const sub = info.subtitle_tracks.find((t) => t.selected)?.index;
+    load({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id,
+      ...(audio != null ? { audio_index: audio, subtitle_index: sub ?? -1 } : {}) });
   }
 
   function finish() {
@@ -135,6 +152,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function busy(text) { overlay.replaceChildren(text ? waiting(text) : ""); }
 
   function fail(text) {
+    fails = 0;
     finish();
     overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Das hat nicht geklappt"),
       h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, text),
@@ -245,7 +263,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   });
   video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")); });
   video.addEventListener("pause", () => { if (info && started) { report("progress"); draw(); show(); } });
-  video.addEventListener("timeupdate", () => { if (info && target == null) draw(); });
+  video.addEventListener("timeupdate", () => {
+    if (!info || target != null) return;
+    if (fails && started && video.currentTime * 1000 > okFrom + 15_000) fails = 0;   // läuft wieder: Zähler zurück
+    draw();
+  });
   video.addEventListener("error", () => { 
     if (!info || hls) return;
     if (info.mode !== "direct" || viaServer) return fail("Dieses Format kann hier nicht abgespielt werden.");
@@ -310,7 +332,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   return {
     screen,
-    open() { setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
+    open() { fails = 0; setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);

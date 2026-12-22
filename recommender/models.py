@@ -355,6 +355,7 @@ class Playback(BaseModel):
     trickplay: Trickplay | None = Field(None, description="Vorschaubilder beim Spulen, falls vorhanden")
     report_interval_ms: int = 10_000
     seek_step_ms: int = 10_000
+    retry_max: int = Field(3, description="Fehlversuche, nach denen der Player einen Fehler zeigt. Bei abgelaufener oder abgebrochener Sitzung (z. B. 404 beim HLS-Abruf) fragt er bis dahin selbst eine neue an: gleiche Position, Ton- und Untertitelwahl wie beim Start aus dem Menü")
 
 
 class ProgressRequest(BaseModel):

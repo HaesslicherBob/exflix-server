@@ -293,6 +293,7 @@ def test_hls_playlist_und_segmente(client):
     assert r.status_code == 200, r.text
     p = r.json()
     assert p["mode"] == "hls" and p["url"].startswith(f"/api/v1/hls/{M}/master.m3u8?")
+    assert p["retry_max"] == 3   # Fehlversuche, bevor der Player einen Fehler zeigt (PLAYBACK_RETRIES)
     sid = "ab" * 8
     pl = client.get(p["url"])
     assert pl.status_code == 200 and f"{sid}/seg0.ts" in pl.text
