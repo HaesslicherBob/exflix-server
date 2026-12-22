@@ -889,6 +889,13 @@ class Lotse:
         for z in ziele:
             self._schreiben(user_id, "PUT", "/intern/status", {"profil": user_id, "titel": z, "gesehen": on})
 
+    def abspann_lernen(self, item_id: str, position_ms: int, duration_ms: int) -> None:
+        """Meldet „Nächste Folge“ gedrückt; der Medienlotse merkt sich die Restlaufzeit je Serie. Fehler stören die Wiedergabe nicht."""
+        try:
+            self._fetch("/intern/abspann", "POST", {"titel": item_id, "position_ms": position_ms, "dauer_ms": duration_ms})
+        except Exception:  # noqa: BLE001
+            pass
+
     def save_user_data(self, user_id: str, item_id: str, data: dict) -> None:
         """Übersetzt Exflix' Schreibweise (Ticks, Played) in die Ereignisse des Medienlotsen."""
         it = self.item(user_id, item_id)

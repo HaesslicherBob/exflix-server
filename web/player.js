@@ -13,7 +13,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const thumb = h("div", { class: "thumb", hidden: true }, thumbImg, thumbTime);
   const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, fill, knob));
   const play = button("Pause", () => toggle(), { icon: "pause", bare: true, "data-autofocus": true });
-  const nextBtn = button("Nächste Folge", () => info.next && replace(info.next.id), { icon: "next", bare: true });
+  const nextBtn = button("Nächste Folge", () => info.next && goNext(), { icon: "next", bare: true });
   const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
   const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
   const overlay = h("div");
@@ -21,7 +21,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
   skipBtn.hidden = true;
   // Wie in der TV-App: In den letzten 25 s „Nächste Folge“ anbieten, auch bei ausgeblendeter Leiste. Ohne Eingabe läuft die nächste Folge am Ende von selbst.
-  const nextOverlay = button("Nächste Folge", () => info?.next && replace(info.next.id), { icon: "next", primary: true, "data-skip": true });
+  const nextOverlay = button("Nächste Folge", () => info?.next && goNext(), { icon: "next", primary: true, "data-skip": true });
   nextOverlay.hidden = true;
   const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
@@ -106,8 +106,12 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const position = () => (started ? video.currentTime * 1000 : resumeAt);
   const duration = () => info?.duration_ms || (isFinite(video.duration) ? video.duration * 1000 : 0);
 
+  // „Nächste Folge“ per Knopf oder Taste (nicht die Automatik): Der Medienlotse lernt daraus, wann der Abspann beginnt.
+  let nextPressed = false;
+  function goNext() { nextPressed = true; replace(info.next.id); }
+
   function report(event, last = false) {
-    api.progress({ item_id: info.item_id, session_id: info.session_id, event,
+    api.progress({ item_id: info.item_id, session_id: info.session_id, event, ...(event === "stop" && nextPressed ? { next_pressed: true } : {}),
       position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last)
       .then((r) => { if (!last && info) watchTime(r); }).catch(() => {});
   }
@@ -280,7 +284,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   screen.onKey = (e) => {
     const modal = screen.querySelector("[data-modal]"), visible = screen.classList.contains("show");
     const media = { MediaPlayPause: toggle, MediaPlay: toggle, MediaPause: toggle, MediaStop: leave,
-      MediaFastForward: () => jump(1, true), MediaRewind: () => jump(-1, true), MediaTrackNext: () => info?.next && replace(info.next.id) };
+      MediaFastForward: () => jump(1, true), MediaRewind: () => jump(-1, true), MediaTrackNext: () => info?.next && goNext() };
     if (e.key.toLowerCase() === "f") return false; // Vollbild: app.js
     if (media[e.key]) return media[e.key](), true;
     if (["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key)) {

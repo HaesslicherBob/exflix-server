@@ -364,6 +364,7 @@ class ProgressRequest(BaseModel):
     event: Literal["start", "progress", "stop"]
     position_ms: int | None = Field(None, ge=0, description="Leer = es wurde nichts abgespielt, nur aufräumen")
     duration_ms: int | None = Field(None, ge=0)
+    next_pressed: bool = Field(False, description="Nur bei `stop`: die Wiedergabe endet, weil der Zuschauer „Nächste Folge“ gewählt hat (nicht per Automatik). Der Medienlotse lernt daraus den Beginn des Abspanns der Serie")
 
 
 class ProgressResult(BaseModel):
