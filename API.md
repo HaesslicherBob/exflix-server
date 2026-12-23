@@ -171,7 +171,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 
 Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte Position bleibt,
 beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
-„Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
+„Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus. `Detail.recommendation_label` ist gefüllt, solange jemand den Titel diesem Profil empfohlen hat (Knopf → `DELETE /items/{id}/recommendation`).
 
 ## Zugang (Geräte und Profile)
 

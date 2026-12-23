@@ -475,6 +475,8 @@ def test_empfehlungen(client, monkeypatch):
     ok = client.post(f"/api/v1/items/{M}/recommend", json={**q, "to_profile_id": "2" * 32, "note": "  Schau mal "})
     assert ok.status_code == 200 and "Luke" in ok.json()["message"]
     assert ("/intern/empfehlungen", {"von": U, "an": "2" * 32, "titel": M, "notiz": "Schau mal"}) in Medienlotse.schreib
+    assert client.get(f"/api/v1/items/{M}", params=q).json()["recommendation_label"] == "Empfehlung ausblenden"
+    assert client.get(f"/api/v1/items/{S}", params=q).json()["recommendation_label"] == ""
     assert client.delete(f"/api/v1/items/{M}/recommendation", params=q).json() == {"ok": True}
     assert ("/intern/empfehlungen/9?profil=" + U, None) in Medienlotse.schreib
     assert client.post(f"/api/v1/items/{'9' * 32}/recommend", json={**q, "to_profile_id": "2" * 32}).status_code == 404

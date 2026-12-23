@@ -269,8 +269,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         iid, uid = item_id(id), user_id(profile_id)
         data = jf.item(uid, iid)
         if data.get("Type") != "Series":
-            return with_continue(with_versions(detail(data, [], None), data), data)
-        out = with_continue(detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid)), data)
+            return with_continue(with_versions(detail(data, [], None), data), data, uid)
+        out = with_continue(detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid)), data, uid)
         if out.play_item_id:
             try:
                 return with_versions(out, jf.item(uid, out.play_item_id))
@@ -278,11 +278,17 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
                 pass
         return out
 
-    def with_continue(out: m.Detail, data: dict) -> m.Detail:
-        """Knopf „Aus Weiterschauen entfernen“, wenn der Titel angefangen oder die Serie schon geschaut wurde."""
+    def with_continue(out: m.Detail, data: dict, uid: str) -> m.Detail:
+        """Knöpfe „Aus Weiterschauen entfernen“ (Titel angefangen oder Serie schon geschaut) und „Empfehlung ausblenden“ (jemand hat ihn empfohlen)."""
         ud = data.get("UserData") or {}
         if getattr(jf, "hat_weiter_aus", False) and ud.get("LastPlayedDate") and (ud.get("PlaybackPositionTicks") or data.get("Type") != "Movie"):
             out.continue_label = "Aus Weiterschauen entfernen"
+        if getattr(jf, "hat_verlauf", False) and data.get("Type") in ("Movie", "Series"):
+            try:
+                if norm_id(data["Id"]) in jf.empfohlene_titel(uid):
+                    out.recommendation_label = "Empfehlung ausblenden"
+            except (BackendError, OSError):
+                pass
         return out
 
     def with_versions(out: m.Detail, playing: dict) -> m.Detail:

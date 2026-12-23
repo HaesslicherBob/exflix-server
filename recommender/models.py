@@ -282,6 +282,7 @@ class Detail(Card):
     played_label: str = ""
     watchlist_label: str = Field("", description="Beschriftung des Merklisten-Knopfs; leer = Knopf ausblenden")
     continue_label: str = Field("", description="Beschriftung von „Aus Weiterschauen entfernen“; leer = Knopf ausblenden (Titel steht nicht dort oder Unterbau kennt es nicht)")
+    recommendation_label: str = Field("", description="Beschriftung von „Empfehlung ausblenden“; leer = Knopf ausblenden (niemand hat den Titel diesem Profil empfohlen)")
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
     available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")
