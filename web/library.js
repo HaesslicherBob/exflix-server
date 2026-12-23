@@ -1,7 +1,7 @@
 // Gesamtansicht „Alle Filme“ / „Alle Serien“. Filter, Sortierungen und Texte kommen vom Server.
 import { api } from "./api.js";
 import { focus, focusFirst } from "./nav.js";
-import { button, h, poster, relabel, toast, waiting } from "./ui.js";
+import { button, drawer as sideMenu, h, picture, poster, relabel, toast, waiting } from "./ui.js";
 
 const PAGE = 63; // neun Reihen zu sieben
 const BACK = ["Escape", "Backspace", "GoBack", "BrowserBack"];
@@ -35,13 +35,14 @@ function build(kind, options, genre, ui) {
   const grid = h("div", { class: "grid posters", "data-nav": "grid" });
   const sortBtn = button("", () => openSort(), { icon: "sort", "data-key": "sort", "data-autofocus": true });
   const filterBtn = button("", () => openFilters(), { icon: "filter", "data-key": "filter" });
+  const surpriseBtn = button("Überrasch mich", () => surprise(), { icon: "dice", "data-key": "surprise" });
   const resetBtn = button("Zurücksetzen", async () => { const lib = state.filters.has("library"); state.filters.clear(); state.letter = null; focus(filterBtn); if (lib) await switchLibrary(); load(); }, { icon: "close", "data-key": "reset" });
   const letters = h("div", { class: "letters", "data-nav": "x" }, options.letters.map((l) => button(l, () => {
     state.letter = state.letter === l ? null : l;
     load();
   }, { "data-key": "letter-" + l, "aria-label": `Titel mit ${l}` })));
   const list = h("div", { class: "screen scroll" }, h("div", { class: "head", "data-block": true }, h("h1", {}, options.title), total,
-    h("div", { class: "buttons", "data-nav": "x" }, sortBtn, filterBtn, resetBtn)), letters, note, grid);
+    h("div", { class: "buttons", "data-nav": "x" }, sortBtn, filterBtn, surpriseBtn, resetBtn)), letters, note, grid);
   const el = h("section", { class: "screen library" }, list, ui.navBar(kind));
   // Menü liegt im Bild oben, soll aber zuerst in der Reihenfolge kommen und mitrollen
   list.prepend(el.lastChild);
@@ -91,6 +92,24 @@ function build(kind, options, genre, ui) {
   // Nachladen, sobald es auf das Ende zugeht
   list.addEventListener("scroll", () => { if (list.scrollTop + list.clientHeight * 2.5 > list.scrollHeight) more(); }, { passive: true });
   grid.addEventListener("focusin", (e) => { if ([...grid.children].indexOf(e.target) > grid.children.length - 22) more(); });
+
+  // ---- Überrasch mich: ein zufälliger Titel mit den gewählten Filtern ---------
+  async function surprise() {
+    const q = new URLSearchParams();
+    for (const [id, values] of state.filters) values.forEach((v) => q.append("f", `${id}:${v}`));
+    let menu = null;
+    const draw = async () => {
+      let c;
+      try { c = await api.surprise(kind, q); } catch (e) { menu?.close(); return toast(e.message); }
+      const parts = [picture(c.images.card || c.images.poster, 600, c.title, "pic surprise-pic"), h("h3", { class: "surprise-title" }, c.title),
+        h("p", { class: "muted" }, [c.subtitle, ...c.meta].filter(Boolean).join(" · ")), h("p", { class: "clamp" }, c.overview || ""),
+        button(c.play_label, () => ui.go(`#/spielen/${c.id}`), { primary: true, icon: "play", "data-key": "s-play", "data-autofocus": true }),
+        button("Mehr Infos", () => ui.open(c), { icon: "info", "data-key": "s-info" }),
+        button("Nochmal", () => draw(), { icon: "dice", "data-key": "s-again" })];
+      menu ? menu.show("Überrasch mich", parts) : (menu = sideMenu(el, "Überrasch mich", parts, surpriseBtn));
+    };
+    await draw();
+  }
 
   // ---- Seitliche Menüs -----------------------------------------------------
   let drawer = null, up = null;

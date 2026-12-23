@@ -151,6 +151,10 @@ h2.note { font-size: 1.7rem; }
 .poster .pic { height: calc(var(--card) * 1.5); }
 .drawer { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: 38rem; max-width: 92vw; padding: var(--safe-y) 2.4rem;
   background: #18181b; box-shadow: 0 0 0 100vw rgba(0, 0, 0, .55); display: flex; flex-direction: column; }
+.drawer.fixed { position: fixed; }
+.surprise-pic { display: block; width: 100%; height: 19rem; margin-bottom: 1rem; border-radius: .5rem; overflow: hidden; background: var(--surface); }
+.surprise-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.surprise-title { margin: 0 0 .4rem; font-size: 1.9rem; }
 .drawer h2 { margin: 1rem 0 1.2rem; font-size: 2.2rem; }
 .drawer .list { flex: 1; margin: 0 -.6rem; padding: 0 .6rem; }
 .drawer .btn { display: flex; width: 100%; min-height: 3.6rem; padding: .5rem 1.4rem; background: none; white-space: normal; }

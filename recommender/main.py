@@ -25,7 +25,7 @@ from .library import BadFilter, Library, distinct
 from .lotse import NichtUmgesetzt
 from .media_lotse import build_router as build_lotse_router
 from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
-from .present import card, detail, distinct_sources, flags, person_detail, profile
+from .present import ago_text, card, detail, distinct_sources, flags, person_detail, profile
 from .recommender import Recommender
 from .service import Service
 from .tmdb import Tmdb, valid_youtube_key
@@ -129,6 +129,13 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         if svc.ready:
             raise HTTPException(404, "Unbekanntes Profil")
         raise HTTPException(503, "Die Startseite wird gerade vorbereitet", headers={"Retry-After": "5"})
+
+    def recommended_cards(uid: str) -> list[m.Card]:
+        out = []
+        for e in jf.empfehlungen(uid):
+            c = card(e["item"])
+            out.append(c.model_copy(update={"badge": f"Von {e['von_name']}", "subtitle": e["notiz"] or c.subtitle}))
+        return out
 
     def unique_cards(items: list[dict]) -> list[m.Card]:
         return [card(i) for i in distinct(items)]
@@ -482,6 +489,57 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
                      letter: str | None = None, f: list[str] = Query([], description='z. B. "genre:Horror", mehrfach'),
                      start: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200)) -> m.LibraryPage:
         return library.page(user_id(profile_id), kind, sort, order, letter or None, f, start, limit)
+
+    # ---- Verlauf, Empfehlungen, Überrasch mich (nur Medienlotse) -----------------
+
+    def need(feature: str) -> None:
+        if not getattr(jf, "hat_verlauf", False):
+            raise NichtUmgesetzt(f"{feature} gibt es nur mit dem Medienlotsen")
+
+    @v1.get("/history", tags=["Verlauf"], summary="Zuletzt gesehen: Filme und Serien (Serien mit der zuletzt angespielten Folge), jüngste zuerst; `badge` sagt wann")
+    def history(profile_id: str, limit: int = Query(60, ge=1, le=200)) -> m.ItemList:
+        need("Der Verlauf")
+        uid = user_id(profile_id)
+        items = [card(i).model_copy(update={"badge": ago_text(when)}) for i, when in jf.verlauf(uid, limit)]
+        return m.ItemList(items=items, message=None if items else "Noch nichts gesehen. Was du schaust, steht hier.")
+
+    @v1.get("/recommendations", tags=["Verlauf"], summary="Empfehlungen anderer Profile an dieses (`badge` = „Von Anna“, `subtitle` = Notiz)")
+    def recommendations(profile_id: str) -> m.ItemList:
+        need("Empfehlungen")
+        uid = user_id(profile_id)
+        return m.ItemList(items=recommended_cards(uid), message=None)
+
+    @v1.post("/items/{id}/recommend", tags=["Verlauf"], summary="Einem anderen Profil einen Film oder eine Serie empfehlen")
+    def recommend(id: str, body: m.RecommendRequest) -> m.RecommendResult:
+        need("Empfehlungen")
+        iid, uid, to = item_id(id), user_id(body.profile_id), item_id(body.to_profile_id)
+        if svc.known_users and to not in svc.known_users:
+            raise HTTPException(404, "Unbekanntes Profil")
+        z.sichtbares_profil(z.aktuell.get(), to)      # nur Profile, die dieses Gerät kennt; eine PIN ist zum Empfangen nicht nötig
+        it = jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
+        try:
+            jf.empfehlung_neu(uid, to, iid, body.note.strip())
+        except urllib.error.HTTPError as e:
+            texts = {400: "Eine Empfehlung geht an ein anderes Profil", 403: "Das andere Profil darf diesen Titel nicht sehen", 404: "Profil oder Titel unbekannt"}
+            if e.code in texts:
+                raise HTTPException(e.code, texts[e.code]) from None
+            raise
+        name = next((u["Name"] for u in jf.users() if u["Id"] == to), "dem anderen Profil")
+        return m.RecommendResult(message=f"„{card(it).title}“ ist an {name} empfohlen.")
+
+    @v1.delete("/items/{id}/recommendation", tags=["Verlauf"], summary="Empfehlung(en) dieses Titels an dieses Profil ausblenden")
+    def hide_recommendation(id: str, profile_id: str) -> m.ContinueHidden:
+        need("Empfehlungen")
+        jf.empfehlung_weg(user_id(profile_id), item_id(id))
+        return m.ContinueHidden()
+
+    @v1.get("/library/{kind}/surprise", tags=["Filme und Serien"],
+            summary="Überrasch mich: ein zufälliger Titel mit den gewählten Filtern, bevorzugt ungesehen (404 mit Hinweis, wenn nichts passt)")
+    def surprise(kind: m.Kind, profile_id: str, f: list[str] = Query([], description="Filter wie bei /library/{kind}")) -> m.Card:
+        found = library.surprise(user_id(profile_id), kind, f)
+        if not found:
+            raise HTTPException(404, "Mit diesen Filtern gibt es nichts zum Überraschen")
+        return found
 
     # ---- Wunschliste (nur Medienlotse) ----------------------------------------
 

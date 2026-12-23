@@ -48,6 +48,11 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | POST `/live/{id}/streams` | `{"profile_id", "stream"}` | Schaltet den Strom um; gilt für alle, die den Sender gerade sehen (je Sender läuft nur ein Strom), ohne dass der Player neu startet. 409, wenn der Sender nicht läuft |
 | GET `/live/{id}/stream` | `profile_id` | Strom des Senders als MPEG-TS (läuft, bis der Client trennt; das gibt den Anbieterplatz frei) |
 | GET `/live/{id}/logo` | | Senderlogo (vom Backend geholt, weil die Seite nur eigene Bilder lädt) |
+| GET `/history` | `profile_id`, `limit` | `ItemList`: zuletzt gesehen/angespielt, jüngste zuerst, jede Serie einmal (mit der zuletzt angespielten Folge); `badge` = „Heute“, „Gestern“, „Vor 3 Tagen“ … Nur Medienlotse, sonst 501 |
+| GET `/recommendations` | `profile_id` | `ItemList`: offene Empfehlungen anderer Profile (`badge` = „Von Anna“, `subtitle` = Notiz). Dieselben stehen als Zeile `empfohlen` („Für dich empfohlen“) ganz oben auf `/home`; sie verschwinden, sobald der Titel angespielt oder ausgeblendet wurde |
+| POST `/items/{id}/recommend` | `{"profile_id", "to_profile_id", "note"}` | `RecommendResult` (`message` fertig formuliert). Nur Filme und Serien (eine Folge zählt für ihre Serie); 403, wenn eines der Profile den Titel nicht sehen darf; der Empfänger braucht keine freigeschaltete PIN |
+| DELETE `/items/{id}/recommendation` | `profile_id` | blendet die Empfehlung(en) dieses Titels für das Profil aus (Rechtsklick, langes Drücken, Entf auf der Karte) |
+| GET `/library/{kind}/surprise` | `profile_id`, `f` (mehrfach, wie bei `/library/{kind}`) | `Card`: ein zufälliger Titel nach den Filtern, zuerst nur Ungesehenes (außer `status:` ist gewählt), dann alles; 404 mit Hinweis, wenn nichts passt. Jeder Aufruf zieht neu („Nochmal“) |
 | GET `/wishes` | `profile_id` | `WishList` (eigene Wünsche mit `status`: verfuegbar, offen, erledigt, abgelehnt; `item_id` gesetzt = liegt schon in der Bibliothek) |
 | GET `/wishes/search` | `profile_id`, `q` | `WishSearch` (TMDB-Treffer; `item_id` = schon da, `wished`) |
 | POST `/wishes` | `WishRequest` | `WishList`: nur ein Wunsch, kein Download. Der Administrator entscheidet im Medienlotsen. Nur mit Medienlotse, sonst 501 |

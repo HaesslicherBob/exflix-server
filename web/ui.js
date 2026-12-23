@@ -1,5 +1,6 @@
 // Bausteine: DOM-Helfer, Karten, Zeilen.
 import { icon } from "./icons.js";
+import { focus, focusFirst } from "./nav.js";
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -137,4 +138,25 @@ export function clock(ms) {
   const two = (n) => String(n).padStart(2, "0");
   const hours = Math.floor(s / 3600);
   return (hours ? `${hours}:${two(Math.floor(s / 60) % 60)}` : `${Math.floor(s / 60)}`) + `:${two(s % 60)}`;
+}
+
+// Seitliches Menü über einer Seite (Fokus bleibt darin, Zurück schließt). `host` ist die Seite, `back` der Knopf, der danach den Fokus bekommt.
+const BACK_KEYS = ["Escape", "Backspace", "GoBack", "BrowserBack"];
+export function drawer(host, title, parts, back) {
+  let box = null;
+  const before = host.onKey;
+  const close = () => { box?.remove(); box = null; host.onKey = before; if (back?.isConnected) focus(back); };
+  const show = (heading, content) => {
+    box?.remove();
+    box = h("aside", { class: "drawer fixed", "data-modal": true, "aria-label": heading }, h("h2", {}, heading), h("div", { class: "list scroll", "data-nav": "y" }, content));
+    host.append(box);
+    host.onKey = (e) => {
+      if (!BACK_KEYS.includes(e.key) || (e.key === "Backspace" && e.target.tagName === "INPUT" && e.target.value)) return false;
+      close();
+      return true;
+    };
+    focusFirst();
+  };
+  show(title, parts);
+  return { close, show };
 }

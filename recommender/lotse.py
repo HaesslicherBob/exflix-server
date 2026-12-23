@@ -76,6 +76,7 @@ class Lotse:
     """Liefert Titel, Profile und Nutzerdaten; `token` und `base` werden nur für den Abruf gebraucht."""
     hat_merkliste = True
     hat_weiter_aus = True
+    hat_verlauf = True
 
     def __init__(self, base_url: str, token: str, fetch: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
         self.base, self.token, self._now = base_url.rstrip("/"), token, now
@@ -378,6 +379,48 @@ class Lotse:
     def wunschsuche(self, user_id: str, text: str) -> list[dict]:
         from urllib.parse import quote
         return self._fetch(f"/intern/wunschsuche?profil={user_id}&q={quote(text)}")["treffer"]
+
+    # ---- Verlauf und Empfehlungen (Medienlotse: /intern/verlauf, /intern/empfehlungen) ----
+
+    def verlauf(self, user_id: str, limit: int = 60) -> list[tuple[dict, str | None]]:
+        """Zuletzt gesehene Titel, jüngste zuerst: (Titel, Zeit). Bei Serien die zuletzt angespielte Folge."""
+        self.auffrischen()
+        zeilen = self._fetch(f"/intern/verlauf?profil={user_id}&limit={int(limit)}")["verlauf"]
+        folgen = self._episoden([z["folge"] for z in zeilen if z.get("folge")])
+        out = []
+        for z in zeilen:
+            it = folgen.get(z["folge"]) if z.get("folge") else self._items.get(z["titel"])
+            if it is None and z.get("folge"):
+                it = self._items.get(z["titel"])       # Folge unbekannt: dann die Serie
+            if it is not None:
+                out.append((it, z["zuletzt"]))
+        return self._paare(user_id, out)
+
+    def _paare(self, user_id: str, paare: list[tuple[dict, str | None]]) -> list[tuple[dict, str | None]]:
+        mit = self._mit(user_id, [i for i, _ in paare])
+        return [(m, z) for m, (_, z) in zip(mit, paare)]
+
+    def empfehlungen(self, user_id: str) -> list[dict]:
+        """Offene Empfehlungen an dieses Profil: `id`, `von_name`, `notiz`, `seit`, `titel` (Katalog-Titel, aufgelöst)."""
+        self.auffrischen()
+        out = []
+        for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]:
+            it = self._items.get(e["titel"])
+            if it is not None:
+                out.append({**e, "item": self._mit(user_id, [it])[0]})
+        return out
+
+    def empfehlung_neu(self, von: str, an: str, titel: str, notiz: str = "") -> None:
+        self._fetch("/intern/empfehlungen", "POST", {"von": von, "an": an, "titel": titel, "notiz": notiz})
+
+    def empfehlung_weg(self, user_id: str, titel: str) -> int:
+        """Blendet alle offenen Empfehlungen dieses Titels aus; gibt ihre Zahl zurück."""
+        n = 0
+        for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]:
+            if e["titel"] == titel:
+                self._fetch(f"/intern/empfehlungen/{int(e['id'])}?profil={user_id}", "DELETE")
+                n += 1
+        return n
 
     def zeit_status(self, user_id: str) -> dict:
         """Tageslimit und Schlafenszeit des Profils (`rest_s` None = keine Grenze)."""
