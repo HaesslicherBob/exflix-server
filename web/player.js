@@ -1,9 +1,26 @@
-import { api } from "./api.js";
+import { api, session } from "./api.js";
 import { focus, focusFirst, setRoot } from "./nav.js";
 import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
 const NEXT_BEFORE_END = 25_000;   // wie in der TV-App
+
+// ---- Einstellungen je Profil (auf diesem Gerät gespeichert) ----------------
+const DEFAULTS = { size: 100, color: "#ffffff", bg: 60, raise: 0, delay: 0, speed: 1, step: 0 };   // step 0 = Vorgabe des Servers
+const CHOICES = {
+  size: [70, 85, 100, 120, 150, 200],
+  color: [["#ffffff", "Weiß"], ["#ffe14d", "Gelb"], ["#8fd8ff", "Hellblau"], ["#9dff9d", "Grün"]],
+  bg: [0, 30, 60, 90],
+  raise: [0, 5, 10, 15, 20, 30],
+  speed: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
+  step: [0, 5, 10, 15, 30, 60],
+};
+const storeKey = () => `exflix.player.${session.profile?.id ?? ""}`;
+function loadSettings() {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(storeKey()) || "{}") }; } catch { return { ...DEFAULTS }; }
+}
+function saveSettings(cfg) { try { localStorage.setItem(storeKey(), JSON.stringify(cfg)); } catch { /* Speicher gesperrt: gilt dann nur jetzt */ } }
+const seconds = (ms) => `${ms > 0 ? "+" : ""}${(ms / 1000).toLocaleString("de-DE", { minimumFractionDigits: 1 })} s`;
 
 export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
@@ -16,6 +33,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const nextBtn = button("Nächste Folge", () => info.next && goNext(), { icon: "next", bare: true });
   const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
   const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
+  const backStep = button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true });
+  const fwdStep = button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true });
+  const settingsBtn = button("Untertitel und Tempo", () => openMenu("settings"), { icon: "filter", bare: true });
   const overlay = h("div");
   // Erscheint nur, solange das erkannte Intro läuft; sitzt über der Leiste, damit es auch bei ausgeblendeter Leiste erreichbar bleibt.
   const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
@@ -23,12 +43,34 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // Wie in der TV-App: In den letzten 25 s „Nächste Folge“ anbieten, auch bei ausgeblendeter Leiste. Ohne Eingabe läuft die nächste Folge am Ende von selbst.
   const nextOverlay = button("Nächste Folge", () => info?.next && goNext(), { icon: "next", primary: true, "data-skip": true });
   nextOverlay.hidden = true;
-  const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn, nextOverlay,
+  const screen = h("section", { class: "screen player show" }, castStyle, video, overlay, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x", class: "seekwrap" }, thumb, seek), h("div", { class: "time" }, now, total),
-        h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
-          button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
+        h("div", { class: "buttons", "data-nav": "x" }, play, backStep,
+          fwdStep, nextBtn, h("span", { class: "gap" }), tracksBtn, settingsBtn, versionBtn, fullscreen.button()))));
 
+  const cfg = loadSettings();
+  const castStyle = h("style");
+  const stepMs = () => (cfg.step ? cfg.step * 1000 : info?.seek_step_ms ?? 10_000);
+  function applyLook() {
+    const bg = cfg.bg / 100;
+    castStyle.textContent = `.player video::cue { font-size: ${(2.6 * cfg.size / 100).toFixed(2)}rem; color: ${cfg.color}; background: rgba(0, 0, 0, ${bg}); }`;
+  }
+  // Zeiten der Cues merken, damit die Verzögerung jederzeit neu gesetzt werden kann, ohne dass sie sich aufsummiert.
+  function applyCues(track) {
+    for (const cue of Array.from(track?.cues ?? [])) {
+      cue._s ??= cue.startTime; cue._e ??= cue.endTime;
+      cue.startTime = Math.max(0, cue._s + cfg.delay / 1000);
+      cue.endTime = Math.max(cue.startTime + .05, cue._e + cfg.delay / 1000);
+      if (cfg.raise) { cue.snapToLines = false; cue.lineAlign = "end"; cue.line = 96 - cfg.raise; } else if (cue._raised) { cue.snapToLines = true; cue.line = "auto"; cue.lineAlign = "start"; }
+      cue._raised = cfg.raise > 0;
+    }
+  }
+  function applySpeed() { video.defaultPlaybackRate = video.playbackRate = cfg.speed; }
+  function applyStepLabels() {
+    const sec = Math.round(stepMs() / 1000);
+    relabel(backStep, `${sec} Sekunden zurück`, "rewind"); relabel(fwdStep, `${sec} Sekunden vor`, "forward");
+  }
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
@@ -66,6 +108,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     for (const b of [nextBtn, versionBtn, tracksBtn]) b.disabled = b.hidden, b.style.display = b.hidden ? "none" : "";
     busy("Wird geladen …");
     attach();
+    applySpeed(); applyStepLabels();
     const preset = info.subtitle_tracks.find((t) => t.selected && t.url);   // Voreinstellung des Profils
     if (preset) showTrack(preset);
     draw();
@@ -74,8 +117,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function showTrack(track) {
     const el = h("track", { kind: "subtitles", label: track.label, src: track.url, default: true });
     el.onerror = () => toast("Untertitel konnten nicht geladen werden");
+    el.addEventListener("load", () => applyCues(el.track));
     video.append(el);
     el.track.mode = "showing";
+    applyCues(el.track);
   }
 
   function attach() {
@@ -207,7 +252,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   function jump(dir, fast = false) {
     if (!info || !started) return;
-    const step = info.seek_step_ms * (fast ? 3 : 1);
+    const step = stepMs() * (fast ? 3 : 1);
     target = Math.min(Math.max(0, (target ?? position()) + dir * step), Math.max(0, duration() - 3000));
     draw();
     preview(target, Math.min(100, (target / duration()) * 100));
@@ -219,7 +264,8 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Menüs ---------------------------------------------------------------
   let opener = null;
   function openMenu(kind) {
-    opener = kind === "version" ? versionBtn : tracksBtn;
+    opener = kind === "version" ? versionBtn : kind === "settings" ? settingsBtn : tracksBtn;
+    if (kind === "settings") return settingsMenu();
     const at = () => ({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id });
     const audio = () => info.audio_tracks.find((t) => t.selected)?.index;
     const burned = () => info.subtitle_tracks.find((t) => t.selected && !t.url)?.index;
@@ -234,6 +280,32 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
         option({ label: "Aus", selected: !info.subtitle_tracks.some((t) => t.selected) }, () => subtitles(null, at(), audio())),
         info.subtitle_tracks.map((t) => option(t, () => subtitles(t, at(), audio())))];
     overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, parts.flat()));
+    focusFirst();
+    show();
+  }
+  function settingsMenu(keep = 0) {
+    const cycle = (key) => {
+      const list = CHOICES[key].map((c) => (Array.isArray(c) ? c[0] : c));
+      cfg[key] = list[(Math.max(0, list.indexOf(cfg[key])) + 1) % list.length];
+      changed(key);
+    };
+    const changed = (key) => {
+      saveSettings(cfg);
+      if (key === "speed") applySpeed();
+      if (key === "step") applyStepLabels();
+      const t = video.querySelector("track")?.track;
+      applyLook(); if (t) applyCues(t);
+      settingsMenu(Number(document.activeElement?.dataset?.row ?? 0));
+    };
+    const name = (key, v) => key === "color" ? CHOICES.color.find((c) => c[0] === v)?.[1] ?? v : key === "size" ? `${v} %` : key === "bg" ? (v ? `${v} %` : "Aus")
+      : key === "raise" ? (v ? `${v} % höher` : "Unten") : key === "speed" ? `${String(v).replace(".", ",")}×` : v ? `${v} Sekunden` : `Vorgabe (${Math.round((info?.seek_step_ms ?? 10_000) / 1000)} s)`;
+    const row = (n, label, key) => button(`${label}: ${name(key, cfg[key])}`, () => cycle(key), { "data-row": n, "data-autofocus": n === keep });
+    const rows = [row(0, "Tempo", "speed"), row(1, "Sprungweite", "step"),
+      button(`Untertitel später (+0,5 s) – jetzt ${seconds(cfg.delay)}`, () => { cfg.delay += 500; changed("delay"); }, { "data-row": 2, "data-autofocus": keep === 2 }),
+      button("Untertitel früher (−0,5 s)", () => { cfg.delay -= 500; changed("delay"); }, { "data-row": 3, "data-autofocus": keep === 3 }),
+      row(4, "Untertitelgröße", "size"), row(5, "Untertitelfarbe", "color"), row(6, "Untertitelhintergrund", "bg"), row(7, "Untertitelhöhe", "raise"),
+      button("Alles zurücksetzen", () => { Object.assign(cfg, DEFAULTS); changed("step"); applySpeed(); }, { "data-row": 8, "data-autofocus": keep === 8 })];
+    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Untertitel und Tempo (gilt für dieses Profil)"), rows));
     focusFirst();
     show();
   }
@@ -332,7 +404,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   return {
     screen,
-    open() { fails = 0; setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
+    open() { fails = 0; applyLook(); setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);

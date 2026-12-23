@@ -63,6 +63,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
 | GET `/avatar/{id}`, `/stream/{id}`, `/trickplay/…`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
+| GET `/subtitles/{id}/{version}/{index}.vtt?offset_ms=n` | | Untertitel; `offset_ms` verschiebt alle Zeiten (±10 min), für die Verzögerung im Player |
 
 `kind` ist `movies` oder `series`.
 
