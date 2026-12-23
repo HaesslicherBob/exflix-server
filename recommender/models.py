@@ -368,11 +368,17 @@ class ProgressRequest(BaseModel):
     next_pressed: bool = Field(False, description="Nur bei `stop`: die Wiedergabe endet, weil der Zuschauer „Nächste Folge“ gewählt hat (nicht per Automatik). Der Medienlotse lernt daraus den Beginn des Abspanns der Serie")
 
 
+class Notice(BaseModel):
+    text: str = Field(description="Was der Administrator den Zuschauern sagen will, z. B. dass gleich gewartet wird")
+    in_s: int = Field(description="Sekunden bis zur Wartung; 0 = sie läuft schon, die Wiedergabe kann stocken und geht gleich weiter")
+
+
 class ProgressResult(BaseModel):
     saved: bool
     played: bool = False
     time_left_s: int | None = Field(None, description="Verbleibende Sehzeit des Profils (Tageslimit/Schlafenszeit); leer = keine Grenze. Bei 0: Wiedergabe beenden und `time_message` zeigen")
     time_message: str | None = None
+    notice: Notice | None = Field(None, description="Wartungshinweis des Medienlotsen. Anzeigen (mit Zähler bis `in_s`), solange er kommt; er verschwindet von selbst")
 
 
 class Status(BaseModel):
@@ -384,6 +390,7 @@ class Status(BaseModel):
     index: dict
     tmdb: bool
     trailers: str = Field("off", description="off | embed | stream: ob Trailer abrufbar sind und wie")
+    notice: Notice | None = Field(None, description="Wartungshinweis (nur mit Gerät), für Oberflächen, die gerade nichts abspielen")
 
 
 class Trailer(BaseModel):

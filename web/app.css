@@ -202,6 +202,12 @@ h2.note { font-size: 1.7rem; }
 .player .btn.bare:focus-visible::after, .player .btn.bare:hover::after { visibility: visible; }
 .player .gap { flex: 1; }
 .player .wait { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
+.player .notice { position: absolute; z-index: 3; top: 2rem; left: 50%; transform: translateX(-50%); max-width: 80vw; padding: .8rem 1.8rem;
+  border-radius: 2rem; background: rgba(0, 0, 0, .8); border: .15rem solid var(--accent); font-size: 1.5rem; text-align: center; pointer-events: none; }
+.player .notice[hidden] { display: none; }
+.bar { width: 28rem; max-width: 70vw; height: .6rem; margin-top: 1rem; border-radius: .3rem; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.player .stall .buttons { margin-top: 1.4rem; pointer-events: auto; }
 .menu { position: absolute; z-index: 4; right: var(--safe-x); bottom: 12rem; width: 40rem; max-width: 86vw; max-height: 60vh;
   padding: 1.4rem; border-radius: .8rem; background: #18181b; overflow-y: auto; }
 .menu h2 { font-size: 1.5rem; margin-bottom: .8rem; }
