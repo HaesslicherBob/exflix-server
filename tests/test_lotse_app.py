@@ -305,6 +305,7 @@ def test_hls_playlist_und_segmente(client):
     assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid={'ee' * 8}").status_code == 503
     assert client.get(f"/api/v1/hls/{M}/{'cd' * 8}/s00041.ts").status_code == 404
     assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt").content == b"WEBVTT"
+    assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt?offset_ms=1500").content == b"WEBVTT"
     client.post("/api/v1/progress", json={"item_id": M, "profile_id": U, "session_id": p["session_id"], "event": "stop", "position_ms": None, "duration_ms": None})
 
 
@@ -675,3 +676,11 @@ def test_logo_nur_von_oeffentlichen_rechnern():
     finally:
         monkey.undo()
 
+
+
+def test_vtt_verschieben():
+    from recommender.media_lotse import vtt_verschieben
+    vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500 line:90%\nHallo 00:00:09.000\n\n01:59:59.900 --> 02:00:00.000\nEnde"
+    out = vtt_verschieben(vtt, 1500)
+    assert "00:00:02.500 --> 00:00:04.000 line:90%" in out and "Hallo 00:00:09.000" in out and "02:00:01.400 --> 02:00:01.500" in out
+    assert "00:00:00.000 --> 00:00:01.000" in vtt_verschieben(vtt, -1500), "nie unter 0"
