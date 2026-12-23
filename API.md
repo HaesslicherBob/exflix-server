@@ -163,6 +163,9 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 5. Version, Tonspur oder Bild-Untertitel (`url` leer) wechseln: neue `/playback`-Anfrage mit aktueller Position.
    Text-Untertitel (`url` gesetzt) lädt der Player selbst dazu.
 
+6. **Wartungshinweis und Unterbrechungen.** `ProgressResult.notice` (`{text, in_s}`) kommt mit jeder Fortschrittsmeldung, solange der Administrator im Medienlotsen einen Hinweis gesetzt hat (auch `Status.notice`, mit Gerät). Anzeigen und bis `in_s` herunterzählen; bei 0 läuft die Wartung.
+   Stockt das Bild über 3 Sekunden, zeigen beide Player „Gleich geht's weiter“ mit dem Puffer als Balken, nach 12 Sekunden eine andere Quelle zur Wahl. Antwortet der Server nicht (Neustart, 502 bis 504), fragt der Player bis zu 90 Sekunden alle 2 Sekunden neu an, mit Fortschrittsanzeige. Sind die `retry_max` Versuche aufgebraucht, nimmt er selbst die nächste verfügbare Fassung (`versions[].available`) an derselben Stelle, bevor ein Fehler erscheint.
+
 Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte Position bleibt,
 beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
 „Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
