@@ -50,6 +50,7 @@ export const api = {
   liveProgrammeImageUrl: (id, start) => `/api/v1/live/${encodeURIComponent(id)}/programme-image?start=${start}&${pid()}`,
   liveCatchupUrl: (id, start) => `/api/v1/live/${encodeURIComponent(id)}/catchup?start=${start}&${pid()}`,
   liveStreams: (id) => call(`/live/${encodeURIComponent(id)}/streams?${pid()}`),
+  liveFavorite: (id, favorite) => post(`/live/${encodeURIComponent(id)}/favorite`, { profile_id: session.profile.id, favorite }, false, "PUT"),
   liveSelect: (id, stream) => post(`/live/${encodeURIComponent(id)}/streams`, { profile_id: session.profile.id, stream }),
   liveUrl: (id) => `/api/v1/live/${encodeURIComponent(id)}/stream?${pid()}`,
   wishes: () => call(`/wishes?${pid()}`),
