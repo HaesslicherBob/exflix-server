@@ -410,6 +410,9 @@ class Lotse:
                 out.append({**e, "item": self._mit(user_id, [it])[0]})
         return out
 
+    def empfohlene_titel(self, user_id: str) -> set[str]:
+        return {e["titel"] for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]}
+
     def empfehlung_neu(self, von: str, an: str, titel: str, notiz: str = "") -> None:
         self._fetch("/intern/empfehlungen", "POST", {"von": von, "an": an, "titel": titel, "notiz": notiz})
 

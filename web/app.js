@@ -350,7 +350,7 @@ async function showDetail(id, fresh) {
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
     d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"),
-    d.continue_label && hideButton(d), d.type !== "episode" && recommendButton(d, () => el));
+    d.continue_label && hideButton(d), d.recommendation_label && hideRecommendationButton(d), d.type !== "episode" && recommendButton(d, () => el));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -472,6 +472,20 @@ function recommendButton(d, host) {
     const pickProfile = () => dr.show("Empfehlen an …", others.map((p) => button(p.name, () => pickNote(p), { icon: "user", "data-key": "to-" + p.id })));
     pickProfile();
   }, { icon: "send", "data-key": "recommend" });
+  return b;
+}
+
+function hideRecommendationButton(d) {
+  const b = button(d.recommendation_label, async () => {
+    try {
+      await api.hideRecommendation(d.id);
+      d.recommendation_label = "";
+      b.hidden = true;
+      toast("Empfehlung ausgeblendet");
+      const sibling = b.parentElement.querySelector("button:not([hidden])");
+      if (sibling) focus(sibling, true);
+    } catch (e) { toast(e.message); }
+  }, { icon: "close", "data-key": "hide-recommendation" });
   return b;
 }
 
