@@ -311,3 +311,10 @@ h2.note { font-size: 1.7rem; }
 
 /* Gerät freigeben: der Code muss aus der Ferne lesbar sein */
 .device-code { margin: 1.6rem 0 .4rem; font-size: 5rem; font-weight: 700; letter-spacing: .25em; font-variant-numeric: tabular-nums; }
+
+/* Fehlt noch: ausgegraut, aber bedienbar (Wunsch) */
+.card.missing { opacity: .55; }
+.card.missing .pic { filter: grayscale(1); }
+.card.missing:focus-visible, .card.missing:hover { opacity: 1; }
+.card.missing .seen { background: var(--surface); color: var(--text); }
+.missing-part .row h2 { opacity: .8; }

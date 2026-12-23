@@ -375,6 +375,42 @@ class Lotse:
     def wunsch_weg(self, user_id: str, wunsch: int) -> list[dict]:
         return self._fetch(f"/intern/wuensche/{int(wunsch)}?profil={user_id}", "DELETE")["wuensche"]
 
+    def luecken(self, user_id: str, series_id: str) -> dict:
+        """Fehlende Staffeln und Folgen einer Serie samt Wünschen des Profils (leer, wenn der Medienlotse die Serie nicht kennt)."""
+        self.auffrischen()
+        if series_id not in self._staffeln or ((erl := self._erlaubt(user_id)) is not None and series_id not in erl):
+            return {"staffeln": [], "folgen": [], "gruppen": []}
+        try:
+            return self._fetch(f"/intern/serie/{series_id}/fehlend?profil={user_id}")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            return {"staffeln": [], "folgen": [], "gruppen": []}
+
+    def luecken_wunsch(self, user_id: str, series_id: str, staffel: int, folge: int | None) -> dict | None:
+        if series_id not in self._staffeln or ((erl := self._erlaubt(user_id)) is not None and series_id not in erl):
+            return None
+        return self._fetch(f"/intern/serie/{series_id}/wunsch", "POST", {"profil": user_id, "staffel": staffel, "folge": folge})
+
+    def reihenfolge(self, user_id: str, series_id: str, gruppe: str) -> dict | None:
+        """Andere Folgenreihenfolge der Serie; vorhandene Folgen tragen ihre Daten (`Item`) mit dem Stand des Profils."""
+        from urllib.parse import quote
+        self.auffrischen()
+        if series_id not in self._staffeln or ((erl := self._erlaubt(user_id)) is not None and series_id not in erl):
+            return None
+        try:
+            g = self._fetch(f"/intern/serie/{series_id}/gruppe/{quote(gruppe, safe='')}")
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+        eps = self._episoden([x["id"] for gr in g["gruppen"] for x in gr["folgen"] if x["id"]])
+        mit = {e["Id"]: e for e in self._mit(user_id, list(eps.values()))}
+        for gr in g["gruppen"]:
+            for x in gr["folgen"]:
+                x["item"] = mit.get(x["id"])
+        return g
+
     def wunschsuche(self, user_id: str, text: str) -> list[dict]:
         from urllib.parse import quote
         return self._fetch(f"/intern/wunschsuche?profil={user_id}&q={quote(text)}")["treffer"]

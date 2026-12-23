@@ -339,6 +339,64 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
             focus = next((n for n, c in enumerate(items) if not c.played), 0)
         return m.Episodes(series_id=sid, season_id=season, items=items, focus_index=focus)
 
+    def missing_of(uid: str, sid: str, daten: dict | None = None) -> m.Missing:
+        """Fehlende Staffeln und Folgen, nur mit dem Medienlotsen; sonst leer."""
+        if not hasattr(jf, "luecken"):
+            return m.Missing(series_id=sid)
+        d = daten if daten is not None else jf.luecken(uid, sid)
+
+        def wish(w: dict | None) -> m.MissingWish | None:
+            return m.MissingWish(id=w["id"], status=w["status"], status_text=WISH_TEXT[w["status"]]) if w else None
+
+        def datum(x: str) -> str:
+            return f"{x[8:10].lstrip('0')}. {x[5:7].lstrip('0')}. {x[:4]}" if len(x) == 10 and x[4] == "-" else ""
+
+        seasons = [m.MissingSeason(season=s["staffel"], title=s["name"], count=s["anzahl"], upcoming=s["kommt"], extras=s["extras"], wish=wish(s.get("wunsch")),
+                                   subtitle=(f"{s['anzahl']} Folgen" if s["anzahl"] != 1 else "1 Folge") + (f" · erscheint {datum(s['datum'])}" if s["kommt"] and datum(s["datum"]) else " · noch ohne Termin" if s["kommt"] else ""))
+                   for s in d["staffeln"]]
+        episodes = [m.MissingEpisode(season=e["staffel"], episode=e["folge"], title=e["name"] or f"Folge {e['folge']}", overview=e.get("beschreibung") or None, date=e["datum"] or None,
+                                     upcoming=e["kommt"], wish=wish(e.get("wunsch")),
+                                     subtitle=f"S{e['staffel']} F{e['folge']}" + (f" · erscheint {datum(e['datum'])}" if e["kommt"] and datum(e["datum"]) else " · noch ohne Termin" if e["kommt"] else f" · {datum(e['datum'])}" if datum(e["datum"]) else ""))
+                    for e in d["folgen"]]
+        orders = [m.EpisodeOrderInfo(id=g["id"], title=g["name"] or g["typ_text"], subtitle=f"{g['typ_text']} · {g['folgen']} Folgen") for g in d["gruppen"] if g["folgen"]]
+        return m.Missing(series_id=sid, seasons=seasons, episodes=episodes, orders=orders)
+
+    @v1.get("/series/{id}/missing", tags=["Titel"], summary="Was bei TMDB steht, aber nicht in der Bibliothek liegt, und andere Folgenreihenfolgen")
+    def series_missing(id: str, profile_id: str) -> m.Missing:
+        sid, uid = item_id(id), user_id(profile_id)
+        return missing_of(uid, sid)
+
+    @v1.post("/series/{id}/missing/wish", tags=["Wunschliste"], summary="Fehlende Folge oder Staffel wünschen (nur ein Wunsch, kein Download)")
+    def series_missing_wish(id: str, body: m.MissingWishRequest) -> m.Missing:
+        sid, uid = item_id(id), user_id(body.profile_id)
+        if not hasattr(jf, "luecken_wunsch"):
+            raise NichtUmgesetzt("Die Wunschliste gibt es nur mit dem Medienlotsen")
+        try:
+            antwort = jf.luecken_wunsch(uid, sid, body.season, body.episode)
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404):
+                raise HTTPException(e.code, "Dieser Wunsch ist nicht möglich") from None
+            raise
+        if antwort is None:
+            raise HTTPException(404, "Serie nicht gefunden")
+        return missing_of(uid, sid, antwort)
+
+    @v1.get("/series/{id}/orders/{order_id}", tags=["Titel"], summary="Andere Folgenreihenfolge (z. B. DVD) mit den vorhandenen Folgen")
+    def series_order(id: str, order_id: str, profile_id: str) -> m.EpisodeOrder:
+        sid, uid = item_id(id), user_id(profile_id)
+        if not hasattr(jf, "reihenfolge"):
+            raise NichtUmgesetzt("Folgenreihenfolgen gibt es nur mit dem Medienlotsen")
+        try:
+            g = jf.reihenfolge(uid, sid, order_id)
+        except urllib.error.HTTPError as e:
+            raise HTTPException(503 if e.code in (502, 503) else 502, "Die Reihenfolge ist gerade nicht verfügbar") from None
+        if g is None:
+            raise HTTPException(404, "Reihenfolge nicht gefunden")
+        groups = [m.OrderGroup(title=gr["name"], available=gr["vorhanden"], items=[
+            m.OrderEntry(number=x["nr"], season=x["staffel"], episode=x["folge"], title=x["name"] or f"Folge {x['folge']}", item=card(x["item"]) if x.get("item") else None)
+            for x in gr["folgen"]]) for gr in g["gruppen"]]
+        return m.EpisodeOrder(series_id=sid, id=order_id, title=g["name"], groups=groups)
+
     @v1.get("/persons/{id}", tags=["Titel"], summary="Person aus einer Besetzung mit ihren Titeln in der Bibliothek")
     def person(id: str, profile_id: str) -> m.PersonDetail:
         if not hasattr(jf, "person"):
