@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from .backend import BackendError, norm_id
 from .library import Library, distinct, mark_cards, pick_hero
-from .models import Home, Row
+from .models import Card, Home, Row
 from .present import card
 from .recommender import Recommender, RowPlan
 
@@ -118,11 +118,26 @@ class Service:
         if da:
             home = home.model_copy(update={"rows": [Row(id="wunsch_da", title="Dein Wunsch ist da", items=[card(i).model_copy(update={"badge": "Jetzt verfügbar"}) for i in da]), *home.rows]})
             raw = {**raw, **{norm_id(i["Id"]): i for i in da}}
+        tips = self.empfohlen(uid)
+        if tips:
+            home = home.model_copy(update={"rows": [Row(id="empfohlen", title="Für dich empfohlen", items=[c for c, _ in tips]), *home.rows]})
+            raw = {**raw, **{norm_id(i["Id"]): i for _, i in tips}}
         if items:
             row = Row(id="weiterschauen", title="Weiterschauen", items=[card(i) for i in items])
             home = home.model_copy(update={"rows": [row, *home.rows]})
             raw = {**raw, **{norm_id(i["Id"]): i for i in items}}
         return home, raw
+
+    def empfohlen(self, uid: str) -> list[tuple[Card, dict]]:
+        """Empfehlungen anderer Profile (nur Medienlotse); Fehler lassen die Zeile einfach weg."""
+        if not getattr(self.jf, "hat_verlauf", False):
+            return []
+        try:
+            return [(card(e["item"]).model_copy(update={"badge": f"Von {e['von_name']}", "subtitle": e["notiz"] or card(e["item"]).subtitle}), e["item"])
+                    for e in self.jf.empfehlungen(uid)[:ROW_LENGTH]]
+        except (BackendError, OSError) as e:
+            log.warning("Empfehlungen nicht geladen: %s", e)
+            return []
 
     def wunsch_da(self, uid: str) -> list[dict]:
         """Gewünschte Titel, die inzwischen in der Bibliothek liegen (nur Medienlotse); Fehler lassen die Zeile einfach weg."""

@@ -26,6 +26,8 @@ ANFRAGEN = {"geheim-ok": {"status": "ok", "token": "neuer-schluessel"}, "geheim-
 HEADER = {"Authorization": "Bearer tv-schluessel"}
 BILDER = []
 ZEIT = {"rest_s": None, "text": None}
+EMPFEHLUNG = [{"id": 9, "von": "2" * 32, "von_name": "Luke", "titel": M, "seit": "2026-12-23T10:00:00", "notiz": "Unbedingt schauen"}]
+EMPFEHLUNGEN = []
 WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
              "status": "offen", "notiz": "", "kennung": None}]
 
@@ -148,6 +150,11 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
             return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None, "pin": True}])
+        if self.path.startswith("/intern/verlauf"):
+            return self._json({"verlauf": [{"titel": S, "art": "serie", "zuletzt": "2026-12-23T10:00:00+00:00", "gesehen": True, "folge": F1, "staffel": 1, "nummer": 1},
+                                           {"titel": M, "art": "film", "zuletzt": "2026-01-01T10:00:00+00:00", "gesehen": False, "folge": None, "staffel": None, "nummer": None}]})
+        if self.path.startswith("/intern/empfehlungen"):
+            return self._json({"empfehlungen": EMPFEHLUNGEN})
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
         if self.path.startswith("/intern/wiedergabe"):
@@ -450,6 +457,38 @@ def test_aus_weiterschauen_entfernen(client):
     assert r.status_code == 200 and r.json() == {"ok": True}
     assert ("/intern/status", {"profil": U, "titel": M, "weiter_aus": True}) in Medienlotse.schreib
     assert client.delete(f"/api/v1/items/{'9' * 32}/continue", params={"profile_id": U}).status_code == 404
+
+def test_verlauf(client):
+    r = client.get("/api/v1/history", params={"profile_id": U}).json()
+    assert [(c["type"], c["id"]) for c in r["items"]] == [("episode", F1), ("movie", M)]
+    assert r["items"][0]["badge"] and r["items"][1]["badge"].startswith("Vor ") and r["items"][1]["title"] == "Matrix"
+
+
+def test_empfehlungen(client, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "EMPFEHLUNGEN", EMPFEHLUNG)
+    Medienlotse.schreib.clear()
+    q = {"profile_id": U}
+    r = client.get("/api/v1/recommendations", params=q).json()["items"]
+    assert [(c["id"], c["badge"], c["subtitle"]) for c in r] == [(M, "Von Luke", "Unbedingt schauen")]
+    zeilen = client.get("/api/v1/home", params=q).json()["rows"]
+    assert zeilen[0]["id"] == "empfohlen" and zeilen[0]["items"][0]["badge"] == "Von Luke"
+    ok = client.post(f"/api/v1/items/{M}/recommend", json={**q, "to_profile_id": "2" * 32, "note": "  Schau mal "})
+    assert ok.status_code == 200 and "Luke" in ok.json()["message"]
+    assert ("/intern/empfehlungen", {"von": U, "an": "2" * 32, "titel": M, "notiz": "Schau mal"}) in Medienlotse.schreib
+    assert client.delete(f"/api/v1/items/{M}/recommendation", params=q).json() == {"ok": True}
+    assert ("/intern/empfehlungen/9?profil=" + U, None) in Medienlotse.schreib
+    assert client.post(f"/api/v1/items/{'9' * 32}/recommend", json={**q, "to_profile_id": "2" * 32}).status_code == 404
+
+
+def test_ueberrasch_mich(client):
+    q = {"profile_id": U}
+    c = client.get("/api/v1/library/movies/surprise", params=q)
+    assert c.status_code == 200 and c.json()["type"] == "movie"
+    assert {client.get("/api/v1/library/movies/surprise", params=q).json()["id"] for _ in range(30)} >= {M}, "wechselt zwischen den Filmen"
+    assert client.get("/api/v1/library/series/surprise", params=q).json()["id"] == S
+    assert client.get("/api/v1/library/movies/surprise", params={**q, "f": "genre:Western"}).status_code == 404
+    assert client.get("/api/v1/library/movies/surprise", params={**q, "f": "unbekannt:x"}).status_code == 400
+
 
 def test_live_tv(client):
     q = {"profile_id": U}

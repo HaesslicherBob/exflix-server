@@ -200,6 +200,17 @@ class ContinueHidden(BaseModel):
     ok: bool = True
 
 
+class RecommendRequest(BaseModel):
+    profile_id: str
+    to_profile_id: str
+    note: str = Field("", max_length=140, description="Kurzer Text für den Empfänger, kann leer sein")
+
+
+class RecommendResult(BaseModel):
+    ok: bool = True
+    message: str = Field(description="Bestätigung, fertig formatiert")
+
+
 class Download(BaseModel):
     id: int
     item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
