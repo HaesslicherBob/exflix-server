@@ -172,20 +172,29 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         if not lotse.live_erlaubt(uid):
             raise HTTPException(403, "Live-TV gibt es für dieses Profil nicht")
 
-    def live_liste() -> dict:
+    def live_liste(profil: str | None = None) -> dict:
         try:
-            return lotse.live_kanaele()
+            return lotse.live_kanaele(profil)
         except Exception:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
 
     @router.get("/live", summary="Live-TV: Sender und Kategorien")
     def live(profile_id: str) -> dict:
         live_profil(profile_id)
-        d = live_liste()
+        d = live_liste(item_id(profile_id))
         # Logos kommen vom Anbieter; die Seite darf nur Bilder von sich selbst laden, also holt sie das Backend.
         return {"categories": d["categories"], "time": time.time(),
                 "channels": [{**{k: v for k, v in c.items() if k not in ("marke", "logo")}, "logo": f"/api/v1/live/{c['id']}/logo" if c["logo"] else None}
                              for c in d["channels"]]}
+
+    @router.put("/live/{kanal}/favorite", summary="Live-TV: Sender als Favorit merken oder entfernen (je Profil)")
+    def live_favorit(kanal: str, body: dict = Body(...)) -> dict:
+        live_sender(kanal, str(body.get("profile_id") or ""))
+        try:
+            lotse.live_favorit(item_id(str(body["profile_id"])), kanal, bool(body.get("favorite")))
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        return {"ok": True}
 
     logos: dict[str, tuple[float, bytes, str]] = {}
 

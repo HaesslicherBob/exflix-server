@@ -13,6 +13,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
@@ -129,21 +130,29 @@ class Lotse:
         prof = next((p for p in self._profile if p["id"] == user_id), None)
         return prof is not None and prof.get("max_alter") is None
 
-    def live_kanaele(self) -> dict:
-        """Senderliste mit Kategorien, kurz gemerkt. Die Adresse des Stroms bleibt im Backend (nur die Marke wird gebraucht)."""
+    def live_kanaele(self, profil: str | None = None) -> dict:
+        """Senderliste mit Kategorien, kurz gemerkt (je Profil, wegen der Favoriten). Die Adresse des Stroms bleibt im Backend (nur die Marke wird gebraucht)."""
         with self._lock:
-            z = getattr(self, "_live", None)
+            z = getattr(self, "_live", {}).get(profil)
             if z and self._now() - z[0] < LIVE_MERKEN:
                 return z[1]
-        roh = self._fetch("/intern/kanaele")
+        roh = self._fetch("/intern/kanaele" + (f"?profil={urllib.parse.quote(profil)}" if profil else ""))
         kanaele = [{"id": str(k["id"]), "number": k.get("nummer"), "name": k["name"], "logo": k.get("logo") or None,
                     "group": k.get("gruppe") or None, "categories": list(k.get("kategorien") or []),
+                    "favorite": bool(k.get("favorit")),
                     "now": _sendung(k.get("jetzt")), "next": _sendung(k.get("danach")), "archive_days": int(k.get("archiv_tage") or 0),
                     "marke": str(k["url"]).rstrip("/").rsplit("/", 1)[-1].split(".")[0]} for k in roh.get("kanaele") or []]
         out = {"categories": list(roh.get("kategorien") or []), "channels": kanaele}
         with self._lock:
-            self._live = (self._now(), out)
+            if not hasattr(self, "_live"):
+                self._live = {}
+            self._live[profil] = (self._now(), out)
         return out
+
+    def live_favorit(self, profil: str, kanal: str, an: bool) -> None:
+        self._fetch(f"/intern/kanaele/{int(kanal)}/favorit", "PUT", {"profil": profil, "favorit": bool(an)})
+        with self._lock:
+            getattr(self, "_live", {}).pop(profil, None)
 
     def live_epg(self, kanal: str, von: float | None = None, bis: float | None = None) -> dict:
         """Programm eines Senders (Unix-Zeit) aus dem Medienlotsen."""
@@ -156,7 +165,11 @@ class Lotse:
         """Alternative Streams eines Senders; `current` ist nur gesetzt, solange der Sender läuft."""
         roh = self._fetch(f"/intern/kanaele/{int(kanal)}/streams")
         cur = roh.get("aktuell")
+        st = roh.get("status")
         return {"current": None if cur is None else str(cur),
+                "status": None if not st else {"state": st.get("zustand"), "reason": st.get("grund") or None, "since": st.get("seit"),
+                                               "switches": st.get("wechsel") or 0, "seconds_without_picture": st.get("ohne_bild_s") or 0,
+                                               "source": st.get("quelle"), "alternatives": list(st.get("alternativen") or [])},
                 "streams": [{"id": str(x["id"]), "label": " · ".join(t for t in (x.get("quelle"), x.get("name")) if t) or f"Stream {i}",
                              "disturbed": bool(x.get("gestoert"))} for i, x in enumerate(roh.get("streams") or [], 1)]}
 

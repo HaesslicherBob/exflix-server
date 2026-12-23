@@ -76,10 +76,10 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
-        if self.path == "/intern/kanaele":
+        if self.path.split("?")[0] == "/intern/kanaele":
             return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
                 {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
-                 "gruppe": "DE", "kategorien": ["Nachrichten"], "archiv_tage": 3,
+                 "gruppe": "DE", "kategorien": ["Nachrichten"], "archiv_tage": 3, "favorit": "profil=" in self.path,
                  "jetzt": {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "x", "bild": None},
                  "danach": {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}},
                 {"id": 4, "nummer": 2, "name": "Sport 1", "logo": "", "url": "http://x/live/def456.ts", "gruppe": "DE", "kategorien": ["Sport"]}]})
@@ -97,7 +97,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(b"\xff\xd8ok")
         if self.path == "/intern/kanaele/3/streams":
-            return self._json({"aktuell": 11, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
+            return self._json({"aktuell": 11, "status": {"zustand": "wechselt", "grund": "8 s kein Signal", "seit": 5.0, "wechsel": 2, "ohne_bild_s": 3.5,
+                                                         "quelle": "2 Stream", "alternativen": ["1 Stream"]}, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
                                                           {"id": 11, "quelle": "2 Stream", "name": "", "gestoert": False}]})
         if self.path.startswith("/intern/wuensche"):
             return self._json({"wuensche": WUENSCHE})
@@ -454,7 +455,7 @@ def test_live_tv(client):
     q = {"profile_id": U}
     d = client.get("/api/v1/live", params=q).json()
     assert d["categories"] == ["Sport", "Nachrichten"]
-    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3,
+    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3, "favorite": True,
                                   "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
     assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
     e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
@@ -473,6 +474,9 @@ def test_live_tv(client):
     assert client.get("/api/v1/live/3/catchup", params={**q, "start": 101}).status_code == 404
     assert client.get("/api/v1/live/99/catchup", params={**q, "start": 100}).status_code == 404
     st = client.get("/api/v1/live/3/streams", params=q).json()
+    assert st["status"] == {"state": "wechselt", "reason": "8 s kein Signal", "since": 5.0, "switches": 2, "seconds_without_picture": 3.5, "source": "2 Stream",
+                            "alternatives": ["1 Stream"]}
+    st.pop("status")
     assert st == {"current": "11", "streams": [{"id": "10", "label": "1 Stream · DE RTL FHD", "disturbed": True}, {"id": "11", "label": "2 Stream", "disturbed": False}]}
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).json() == {"ok": True}
     assert ("/intern/kanaele/3/wechseln", {"stream": 10}) in Medienlotse.schreib
@@ -480,6 +484,9 @@ def test_live_tv(client):
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "13"}).status_code == 404
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "x"}).status_code == 400
     assert client.post("/api/v1/live/99/streams", json={"profile_id": U, "stream": "10"}).status_code == 404
+    assert client.put("/api/v1/live/3/favorite", json={"profile_id": U, "favorite": True}).json() == {"ok": True}
+    assert ("/intern/kanaele/3/favorit", {"profil": U, "favorit": True}) in Medienlotse.schreib
+    assert client.put("/api/v1/live/99/favorite", json={"profile_id": U, "favorite": True}).status_code == 404
     assert d["channels"][1]["logo"] is None and "marke" not in d["channels"][0] and "url" not in d["channels"][0]
     logo = client.get("/api/v1/live/3/logo")
     assert logo.status_code == 200 and logo.content == b"LOGO" and logo.headers["content-type"] == "image/png"
