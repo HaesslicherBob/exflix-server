@@ -1,9 +1,30 @@
-import { api } from "./api.js";
+import { api, session } from "./api.js";
 import { focus, focusFirst, setRoot } from "./nav.js";
-import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
+import { backButton, bar, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
 const NEXT_BEFORE_END = 25_000;   // wie in der TV-App
+const PATIENCE_MAX = 45;          // so oft (alle 2 s) wird gewartet, wenn der Server nicht antwortet, z. B. beim Neustart
+const STALL_SHOW = 3;             // Sekunden Stocken, bis „gleich geht's weiter“ erscheint
+const STALL_ALT = 12;             // Sekunden Stocken, bis eine andere Quelle angeboten wird
+const BUFFER_GOAL = 8;            // Sekunden Vorlauf, die als „Puffer voll“ gelten
+
+// ---- Einstellungen je Profil (auf diesem Gerät gespeichert) ----------------
+const DEFAULTS = { size: 100, color: "#ffffff", bg: 60, raise: 0, delay: 0, speed: 1, step: 0 };   // step 0 = Vorgabe des Servers
+const CHOICES = {
+  size: [70, 85, 100, 120, 150, 200],
+  color: [["#ffffff", "Weiß"], ["#ffe14d", "Gelb"], ["#8fd8ff", "Hellblau"], ["#9dff9d", "Grün"]],
+  bg: [0, 30, 60, 90],
+  raise: [0, 5, 10, 15, 20, 30],
+  speed: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
+  step: [0, 5, 10, 15, 30, 60],
+};
+const storeKey = () => `exflix.player.${session.profile?.id ?? ""}`;
+function loadSettings() {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(storeKey()) || "{}") }; } catch { return { ...DEFAULTS }; }
+}
+function saveSettings(cfg) { try { localStorage.setItem(storeKey(), JSON.stringify(cfg)); } catch { /* Speicher gesperrt: gilt dann nur jetzt */ } }
+const seconds = (ms) => `${ms > 0 ? "+" : ""}${(ms / 1000).toLocaleString("de-DE", { minimumFractionDigits: 1 })} s`;
 
 export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
@@ -16,21 +37,48 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const nextBtn = button("Nächste Folge", () => info.next && goNext(), { icon: "next", bare: true });
   const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
   const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
+  const backStep = button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true });
+  const fwdStep = button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true });
+  const settingsBtn = button("Untertitel und Tempo", () => openMenu("settings"), { icon: "filter", bare: true });
   const overlay = h("div");
   // Erscheint nur, solange das erkannte Intro läuft; sitzt über der Leiste, damit es auch bei ausgeblendeter Leiste erreichbar bleibt.
   const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
   skipBtn.hidden = true;
   // Wie in der TV-App: In den letzten 25 s „Nächste Folge“ anbieten, auch bei ausgeblendeter Leiste. Ohne Eingabe läuft die nächste Folge am Ende von selbst.
   const nextOverlay = button("Nächste Folge", () => info?.next && goNext(), { icon: "next", primary: true, "data-skip": true });
+  const notice = h("div", { class: "notice", role: "status", hidden: true });   // Wartungshinweis des Administrators
   nextOverlay.hidden = true;
-  const screen = h("section", { class: "screen player show" }, video, overlay, skipBtn, nextOverlay,
+  const screen = h("section", { class: "screen player show" }, castStyle, video, overlay, notice, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x", class: "seekwrap" }, thumb, seek), h("div", { class: "time" }, now, total),
-        h("div", { class: "buttons", "data-nav": "x" }, play, button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true }),
-          button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true }), nextBtn, h("span", { class: "gap" }), tracksBtn, versionBtn, fullscreen.button()))));
+        h("div", { class: "buttons", "data-nav": "x" }, play, backStep,
+          fwdStep, nextBtn, h("span", { class: "gap" }), tracksBtn, settingsBtn, versionBtn, fullscreen.button()))));
 
+  const cfg = loadSettings();
+  const castStyle = h("style");
+  const stepMs = () => (cfg.step ? cfg.step * 1000 : info?.seek_step_ms ?? 10_000);
+  function applyLook() {
+    const bg = cfg.bg / 100;
+    castStyle.textContent = `.player video::cue { font-size: ${(2.6 * cfg.size / 100).toFixed(2)}rem; color: ${cfg.color}; background: rgba(0, 0, 0, ${bg}); }`;
+  }
+  // Zeiten der Cues merken, damit die Verzögerung jederzeit neu gesetzt werden kann, ohne dass sie sich aufsummiert.
+  function applyCues(track) {
+    for (const cue of Array.from(track?.cues ?? [])) {
+      cue._s ??= cue.startTime; cue._e ??= cue.endTime;
+      cue.startTime = Math.max(0, cue._s + cfg.delay / 1000);
+      cue.endTime = Math.max(cue.startTime + .05, cue._e + cfg.delay / 1000);
+      if (cfg.raise) { cue.snapToLines = false; cue.lineAlign = "end"; cue.line = 96 - cfg.raise; } else if (cue._raised) { cue.snapToLines = true; cue.line = "auto"; cue.lineAlign = "start"; }
+      cue._raised = cfg.raise > 0;
+    }
+  }
+  function applySpeed() { video.defaultPlaybackRate = video.playbackRate = cfg.speed; }
+  function applyStepLabels() {
+    const sec = Math.round(stepMs() / 1000);
+    relabel(backStep, `${sec} Sekunden zurück`, "rewind"); relabel(fwdStep, `${sec} Sekunden vor`, "forward");
+  }
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
+  let patience = 0, tried = new Set(), versions = [], stallTimer = null, stallAt = 0, noticeTimer = null;
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
@@ -38,7 +86,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     const no = ++loadNo;
     finish();
     lastChoice = choice;
-    busy(fails ? "Verbindung wird neu aufgebaut …" : "Wird geladen …");
+    stallStop();
+    busy(patience ? "Der Medienlotse startet gerade neu. Gleich geht's weiter …" : fails ? `Verbindung wird neu aufgebaut … (Versuch ${fails} von ${retryMax})` : "Wird geladen …",
+      patience ? patience / PATIENCE_MAX : fails ? fails / retryMax : undefined);
     waitTimer = setTimeout(() => busy("Die Verbindung zur Quelle wird aufgebaut …"), 4000);
     let data;
     try {
@@ -46,8 +96,13 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     } catch (e) {
       clearTimeout(waitTimer);
       if (no !== loadNo || closed) return;
+      // Der Server ist nicht erreichbar (Neustart, Wartung): bis zu 90 Sekunden geduldig warten, mit Fortschrittsanzeige.
+      const down = e.status === 0 || (e.status >= 502 && e.status <= 504);
+      if (down && patience < PATIENCE_MAX) { patience++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 2000); return; }
+      patience = 0;
       // Mitten in einer Wiederherstellung: Anfrage nach kurzer Pause wiederholen, bis die Versuche aufgebraucht sind.
       if (fails && fails < retryMax) { fails++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 1000); return; }
+      if (switchSource(choice)) return;     // nichts mehr zu machen mit dieser Quelle: die nächste versuchen
       return fail(e.message);
     }
     clearTimeout(waitTimer);
@@ -55,6 +110,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       return void api.progress({ item_id: data.item_id, session_id: data.session_id, event: "stop" }, true).catch(() => {});
     }
     info = data;
+    patience = 0;
+    versions = info.versions;
+    const chosen = versions.find((v) => v.selected);
+    if (chosen) tried.add(chosen.id);
     resumeAt = okFrom = info.start_ms;
     retryMax = info.retry_max ?? 3;
     started = recovered = false;
@@ -66,6 +125,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     for (const b of [nextBtn, versionBtn, tracksBtn]) b.disabled = b.hidden, b.style.display = b.hidden ? "none" : "";
     busy("Wird geladen …");
     attach();
+    applySpeed(); applyStepLabels();
     const preset = info.subtitle_tracks.find((t) => t.selected && t.url);   // Voreinstellung des Profils
     if (preset) showTrack(preset);
     draw();
@@ -74,8 +134,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function showTrack(track) {
     const el = h("track", { kind: "subtitles", label: track.label, src: track.url, default: true });
     el.onerror = () => toast("Untertitel konnten nicht geladen werden");
+    el.addEventListener("load", () => applyCues(el.track));
     video.append(el);
     el.track.mode = "showing";
+    applyCues(el.track);
   }
 
   function attach() {
@@ -102,11 +164,16 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // an der aktuellen Position und mit gleicher Ton- und Untertitelwahl. Erst nach `retry_max` Fehlversuchen in Folge ein Fehler.
   function recover() {
     if (closed || !info) return;
-    if (++fails > retryMax) { fails = 0; return fail("Die Wiedergabe ist fehlgeschlagen."); }
     const audio = info.audio_tracks.find((t) => t.selected)?.index;
     const sub = info.subtitle_tracks.find((t) => t.selected)?.index;
-    load({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id,
-      ...(audio != null ? { audio_index: audio, subtitle_index: sub ?? -1 } : {}) });
+    const choice = { start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id,
+      ...(audio != null ? { audio_index: audio, subtitle_index: sub ?? -1 } : {}) };
+    if (++fails > retryMax) {
+      if (switchSource({ ...choice, version_id: undefined })) return;    // erst eine andere Quelle, dann der Fehler
+      fails = 0;
+      return fail("Die Wiedergabe ist fehlgeschlagen.");
+    }
+    load(choice);
   }
 
   function finish() {
@@ -130,7 +197,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function report(event, last = false) {
     api.progress({ item_id: info.item_id, session_id: info.session_id, event, ...(event === "stop" && nextPressed ? { next_pressed: true } : {}),
       position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last)
-      .then((r) => { if (!last && info) watchTime(r); }).catch(() => {});
+      .then((r) => { if (!last && info) { showNotice(r?.notice); watchTime(r); } }).catch(() => {});
   }
 
   // Tageslimit und Schlafenszeit (Medienlotse): Hinweis bei 5 und 1 Minute, bei 0 endet die Wiedergabe.
@@ -148,8 +215,68 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     else if (left <= 300 && warned < 1) { warned = 1; toast(`Noch ${Math.ceil(left / 60)} Minuten Fernsehzeit`); }
   }
 
+  // Wartungshinweis: erscheint, sobald der Medienlotse einen meldet (mit jeder Fortschrittsmeldung), und zählt bis zur Wartung herunter.
+  function showNotice(n) {
+    clearInterval(noticeTimer);
+    notice.hidden = !n;
+    if (!n) return;
+    const until = Date.now() + n.in_s * 1000;
+    const draw = () => {
+      const s = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      notice.textContent = s > 0 ? `Wartung in ${s >= 60 ? `${Math.ceil(s / 60)} Min.` : `${s} s`}: ${n.text}` : "Wartung läuft: Die Wiedergabe stockt kurz und geht gleich weiter.";
+    };
+    draw();
+    noticeTimer = setInterval(draw, 1000);
+  }
+
+  // Eine andere Quelle derselben Folge oder desselben Films, die noch nicht versucht wurde.
+  const alternative = () => versions.find((v) => v.available !== false && !tried.has(v.id));
+  function switchSource(choice) {
+    const alt = alternative();
+    if (!alt || closed) return false;
+    tried.add(alt.id);
+    fails = patience = 0;
+    toast(`Quelle wechselt: ${alt.label}`);
+    load({ ...choice, version_id: alt.id });
+    return true;
+  }
+
+  // Stockt das Bild, sagt die Anzeige, dass es gleich weitergeht, zeigt den Puffer und bietet später eine andere Quelle an.
+  const ahead = () => {
+    const b = video.buffered, t = video.currentTime;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return b.end(i) - t;
+    return 0;
+  };
+  function stallStart() {
+    if (stallTimer || !info) return;
+    stallAt = Date.now();
+    stallTimer = setInterval(stallDraw, 500);
+  }
+  function stallStop() {
+    clearInterval(stallTimer);
+    stallTimer = null;
+    if (info && !screen.querySelector("[data-modal]")) busy("");
+  }
+  function stallDraw() {
+    if (!info || screen.querySelector("[data-modal]")) return;
+    const secs = (Date.now() - stallAt) / 1000;
+    if (secs < STALL_SHOW) return;
+    const alt = secs >= STALL_ALT ? alternative() : null;
+    const had = overlay.querySelector(".stall .buttons");
+    overlay.replaceChildren(h("div", { class: "center wait stall", style: { height: "100%" } }, h("div", { class: "spinner" }),
+      h("p", {}, "Das Bild stockt. Gleich geht's weiter …"), bar(Math.min(1, ahead() / BUFFER_GOAL)),
+      h("p", { class: "muted" }, `Puffer ${Math.min(Math.round(ahead()), BUFFER_GOAL)} von ${BUFFER_GOAL} s`),
+      alt ? h("div", { class: "buttons", "data-nav": "x" }, button(`Andere Quelle versuchen: ${alt.label}`, () => {
+        tried.add(alt.id);
+        stallStop();
+        toast(`Quelle wechselt: ${alt.label}`);
+        load({ start_ms: Math.round(position()), version_id: alt.id });
+      }, { icon: "versions" })) : ""));
+    if (alt && !had) focusFirst();
+  }
+
   // ---- Anzeige -------------------------------------------------------------
-  function busy(text) { overlay.replaceChildren(text ? waiting(text) : ""); }
+  function busy(text, share) { overlay.replaceChildren(text ? waiting(text, share) : ""); }
 
   function fail(text) {
     fails = 0;
@@ -207,7 +334,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   function jump(dir, fast = false) {
     if (!info || !started) return;
-    const step = info.seek_step_ms * (fast ? 3 : 1);
+    const step = stepMs() * (fast ? 3 : 1);
     target = Math.min(Math.max(0, (target ?? position()) + dir * step), Math.max(0, duration() - 3000));
     draw();
     preview(target, Math.min(100, (target / duration()) * 100));
@@ -219,7 +346,8 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Menüs ---------------------------------------------------------------
   let opener = null;
   function openMenu(kind) {
-    opener = kind === "version" ? versionBtn : tracksBtn;
+    opener = kind === "version" ? versionBtn : kind === "settings" ? settingsBtn : tracksBtn;
+    if (kind === "settings") return settingsMenu();
     const at = () => ({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id });
     const audio = () => info.audio_tracks.find((t) => t.selected)?.index;
     const burned = () => info.subtitle_tracks.find((t) => t.selected && !t.url)?.index;
@@ -228,12 +356,38 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       closeMenu(); if (!t.selected) pick(); // schon aktiv: nur schließen
     }, { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected, class: `btn${t.available === false ? " off" : ""}` });
     const parts = kind === "version"
-      ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => load({ start_ms: at().start_ms, version_id: v.id })))]
+      ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => { tried = new Set(); load({ start_ms: at().start_ms, version_id: v.id }); }))]
       : [h("h2", {}, "Ton"), info.audio_tracks.map((t) => option(t, () => load({ ...at(), audio_index: t.index, subtitle_index: burned() ?? null }))),
         h("h2", { style: { marginTop: "1.4rem" } }, "Untertitel"),
         option({ label: "Aus", selected: !info.subtitle_tracks.some((t) => t.selected) }, () => subtitles(null, at(), audio())),
         info.subtitle_tracks.map((t) => option(t, () => subtitles(t, at(), audio())))];
     overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, parts.flat()));
+    focusFirst();
+    show();
+  }
+  function settingsMenu(keep = 0) {
+    const cycle = (key) => {
+      const list = CHOICES[key].map((c) => (Array.isArray(c) ? c[0] : c));
+      cfg[key] = list[(Math.max(0, list.indexOf(cfg[key])) + 1) % list.length];
+      changed(key);
+    };
+    const changed = (key) => {
+      saveSettings(cfg);
+      if (key === "speed") applySpeed();
+      if (key === "step") applyStepLabels();
+      const t = video.querySelector("track")?.track;
+      applyLook(); if (t) applyCues(t);
+      settingsMenu(Number(document.activeElement?.dataset?.row ?? 0));
+    };
+    const name = (key, v) => key === "color" ? CHOICES.color.find((c) => c[0] === v)?.[1] ?? v : key === "size" ? `${v} %` : key === "bg" ? (v ? `${v} %` : "Aus")
+      : key === "raise" ? (v ? `${v} % höher` : "Unten") : key === "speed" ? `${String(v).replace(".", ",")}×` : v ? `${v} Sekunden` : `Vorgabe (${Math.round((info?.seek_step_ms ?? 10_000) / 1000)} s)`;
+    const row = (n, label, key) => button(`${label}: ${name(key, cfg[key])}`, () => cycle(key), { "data-row": n, "data-autofocus": n === keep });
+    const rows = [row(0, "Tempo", "speed"), row(1, "Sprungweite", "step"),
+      button(`Untertitel später (+0,5 s) – jetzt ${seconds(cfg.delay)}`, () => { cfg.delay += 500; changed("delay"); }, { "data-row": 2, "data-autofocus": keep === 2 }),
+      button("Untertitel früher (−0,5 s)", () => { cfg.delay -= 500; changed("delay"); }, { "data-row": 3, "data-autofocus": keep === 3 }),
+      row(4, "Untertitelgröße", "size"), row(5, "Untertitelfarbe", "color"), row(6, "Untertitelhintergrund", "bg"), row(7, "Untertitelhöhe", "raise"),
+      button("Alles zurücksetzen", () => { Object.assign(cfg, DEFAULTS); changed("step"); applySpeed(); }, { "data-row": 8, "data-autofocus": keep === 8 })];
+    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Untertitel und Tempo (gilt für dieses Profil)"), rows));
     focusFirst();
     show();
   }
@@ -251,6 +405,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Ereignisse ----------------------------------------------------------
   video.addEventListener("playing", () => {
     if (!info) return;
+    stallStop();
     if (!screen.querySelector("[data-modal]")) busy("");
     if (!started) {
       started = true;
@@ -261,7 +416,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     draw();
     show();
   });
-  video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")); });
+  video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")), stallStart(); });
   video.addEventListener("pause", () => { if (info && started) { report("progress"); draw(); show(); } });
   video.addEventListener("timeupdate", () => {
     if (!info || target != null) return;
@@ -332,11 +487,13 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   return {
     screen,
-    open() { fails = 0; setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
+    open() { fails = 0; applyLook(); setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);
       for (const t of [hideTimer, seekTimer, waitTimer, clickTimer]) clearTimeout(t);
+      clearInterval(stallTimer);
+      clearInterval(noticeTimer);
       finish();
     },
   };

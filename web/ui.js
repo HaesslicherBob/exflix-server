@@ -1,5 +1,6 @@
 // Bausteine: DOM-Helfer, Karten, Zeilen.
 import { icon } from "./icons.js";
+import { focus, focusFirst } from "./nav.js";
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -120,8 +121,12 @@ export const title = (c) => {
 };
 export const meta = (parts) => h("p", { class: "meta" }, parts.map((t) => h("span", {}, t)));
 
-export const waiting = (text) => h("div", { class: "center wait", style: { height: "100%" } },
-  h("div", { class: "spinner" }), h("p", {}, text));
+// `share` (0 bis 1) zeigt zusätzlich einen Fortschrittsbalken, z. B. Versuche beim Neuaufbau oder Puffer beim Stocken.
+export const waiting = (text, share) => h("div", { class: "center wait", style: { height: "100%" } },
+  h("div", { class: "spinner" }), h("p", {}, text), share == null ? "" : bar(share));
+
+export const bar = (share) => h("div", { class: "bar", role: "progressbar", "aria-valuenow": Math.round(share * 100) },
+  h("i", { style: { width: `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` } }));
 
 let toastTimer;
 export function toast(text) {
@@ -137,4 +142,25 @@ export function clock(ms) {
   const two = (n) => String(n).padStart(2, "0");
   const hours = Math.floor(s / 3600);
   return (hours ? `${hours}:${two(Math.floor(s / 60) % 60)}` : `${Math.floor(s / 60)}`) + `:${two(s % 60)}`;
+}
+
+// Seitliches Menü über einer Seite (Fokus bleibt darin, Zurück schließt). `host` ist die Seite, `back` der Knopf, der danach den Fokus bekommt.
+const BACK_KEYS = ["Escape", "Backspace", "GoBack", "BrowserBack"];
+export function drawer(host, title, parts, back) {
+  let box = null;
+  const before = host.onKey;
+  const close = () => { box?.remove(); box = null; host.onKey = before; if (back?.isConnected) focus(back); };
+  const show = (heading, content) => {
+    box?.remove();
+    box = h("aside", { class: "drawer fixed", "data-modal": true, "aria-label": heading }, h("h2", {}, heading), h("div", { class: "list scroll", "data-nav": "y" }, content));
+    host.append(box);
+    host.onKey = (e) => {
+      if (!BACK_KEYS.includes(e.key) || (e.key === "Backspace" && e.target.tagName === "INPUT" && e.target.value)) return false;
+      close();
+      return true;
+    };
+    focusFirst();
+  };
+  show(title, parts);
+  return { close, show };
 }

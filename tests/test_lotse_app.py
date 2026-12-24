@@ -34,6 +34,9 @@ FEHLEND = {"staffeln": [{"staffel": 0, "name": "Extras", "anzahl": 2, "datum": "
            "gruppen": [{"id": "g1", "name": "DVD", "typ": 3, "typ_text": "DVD", "folgen": 3, "gruppen": 1}]}
 GRUPPE = {"id": "g1", "name": "DVD", "gruppen": [{"name": "Disc 1", "vorhanden": 1, "folgen": [
     {"nr": 1, "staffel": 1, "folge": 1, "name": "Teil 1", "datum": "", "id": F1}, {"nr": 2, "staffel": 1, "folge": 3, "name": "Teil 3", "datum": "", "id": None}]}]}
+HINWEIS = [None]    # Wartungshinweis des Fake-Medienlotsen
+EMPFEHLUNG = [{"id": 9, "von": "2" * 32, "von_name": "Luke", "titel": M, "seit": "2026-12-23T10:00:00", "notiz": "Unbedingt schauen"}]
+EMPFEHLUNGEN = []
 WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
              "status": "offen", "notiz": "", "kennung": None}]
 
@@ -84,10 +87,10 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
-        if self.path == "/intern/kanaele":
+        if self.path.split("?")[0] == "/intern/kanaele":
             return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
                 {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
-                 "gruppe": "DE", "kategorien": ["Nachrichten"], "archiv_tage": 3,
+                 "gruppe": "DE", "kategorien": ["Nachrichten"], "archiv_tage": 3, "favorit": "profil=" in self.path,
                  "jetzt": {"start": 100.0, "stop": 200.0, "titel": "Tagesschau", "beschreibung": "x", "bild": None},
                  "danach": {"start": 200.0, "stop": 300.0, "titel": "Wetter", "beschreibung": None, "bild": None}},
                 {"id": 4, "nummer": 2, "name": "Sport 1", "logo": "", "url": "http://x/live/def456.ts", "gruppe": "DE", "kategorien": ["Sport"]}]})
@@ -105,7 +108,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(b"\xff\xd8ok")
         if self.path == "/intern/kanaele/3/streams":
-            return self._json({"aktuell": 11, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
+            return self._json({"aktuell": 11, "status": {"zustand": "wechselt", "grund": "8 s kein Signal", "seit": 5.0, "wechsel": 2, "ohne_bild_s": 3.5,
+                                                         "quelle": "2 Stream", "alternativen": ["1 Stream"]}, "streams": [{"id": 10, "quelle": "1 Stream", "name": "DE RTL FHD", "gestoert": True},
                                                           {"id": 11, "quelle": "2 Stream", "name": "", "gestoert": False}]})
         if self.path.startswith("/intern/wuensche"):
             return self._json({"wuensche": WUENSCHE})
@@ -126,6 +130,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "4")
             self.end_headers()
             return self.wfile.write(b"JPEG")
+        if self.path == "/intern/hinweis":
+            return self._json({"hinweis": HINWEIS[0]})
         if self.path.endswith("/zeit"):
             return self._json(ZEIT)
         if self.path.startswith("/intern/profil/"):
@@ -156,6 +162,11 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
             return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None, "pin": True}])
+        if self.path.startswith("/intern/verlauf"):
+            return self._json({"verlauf": [{"titel": S, "art": "serie", "zuletzt": "2026-12-23T10:00:00+00:00", "gesehen": True, "folge": F1, "staffel": 1, "nummer": 1},
+                                           {"titel": M, "art": "film", "zuletzt": "2026-01-01T10:00:00+00:00", "gesehen": False, "folge": None, "staffel": None, "nummer": None}]})
+        if self.path.startswith("/intern/empfehlungen"):
+            return self._json({"empfehlungen": EMPFEHLUNGEN})
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
         if self.path.startswith("/intern/wiedergabe"):
@@ -204,6 +215,9 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.endswith("/sehzeit") or self.path == "/intern/abspann":
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
+        if self.path == "/intern/schaut":
+            Medienlotse.schreib.append((self.path, body))
+            return self._json({"hinweis": HINWEIS[0]})
         if self.path == "/intern/geraete/pruefen":
             g = GERAETE.get(body.get("token"))
             return self._json(g, 200) if g else self._json({"detail": "Unbekanntes Gerät"}, 401)
@@ -322,6 +336,7 @@ def test_hls_playlist_und_segmente(client):
     assert client.get(f"/api/v1/hls/{M}/master.m3u8?sid={'ee' * 8}").status_code == 503
     assert client.get(f"/api/v1/hls/{M}/{'cd' * 8}/s00041.ts").status_code == 404
     assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt").content == b"WEBVTT"
+    assert client.get(f"/api/v1/subtitles/{M}/{'c' * 32}/3.vtt?offset_ms=1500").content == b"WEBVTT"
     client.post("/api/v1/progress", json={"item_id": M, "profile_id": U, "session_id": p["session_id"], "event": "stop", "position_ms": None, "duration_ms": None})
 
 
@@ -422,6 +437,23 @@ def test_sehzeit_sperrt_start_und_meldet_rest(client):
         ZEIT.update(rest_s=None, text=None)
 
 
+def test_wer_schaut_und_wartungshinweis(client):
+    Medienlotse.schreib.clear()
+    HINWEIS[0] = None
+    kopf = {"item_id": M, "profile_id": U, "session_id": "sitzung-3"}
+    r = client.post("/api/v1/progress", json={**kopf, "event": "progress", "position_ms": 90_000, "duration_ms": 3_600_000}).json()
+    assert r["notice"] is None
+    assert ("/intern/schaut", {"profil": U, "titel": M, "ereignis": "progress", "position_ms": 90_000, "dauer_ms": 3_600_000}) in Medienlotse.schreib
+    HINWEIS[0] = {"text": "Wartung in 5 Minuten", "in_s": 300, "ab": 1, "gesetzt": 0}
+    try:
+        r = client.post("/api/v1/progress", json={**kopf, "event": "progress", "position_ms": 100_000}).json()
+        assert r["notice"] == {"text": "Wartung in 5 Minuten", "in_s": 300}
+        assert client.post("/api/v1/progress", json={**kopf, "event": "start"}).json()["notice"]["in_s"] == 300, "auch beim Start"
+        assert client.get("/api/v1/status").json()["notice"]["text"] == "Wartung in 5 Minuten"
+    finally:
+        HINWEIS[0] = None
+
+
 def test_naechste_folge_meldet_abspann(client):
     Medienlotse.schreib.clear()
     kopf = {"item_id": M, "profile_id": U, "session_id": "sitzung-2", "event": "stop", "position_ms": 1_400_000, "duration_ms": 1_500_000}
@@ -491,11 +523,45 @@ def test_aus_weiterschauen_entfernen(client):
     assert ("/intern/status", {"profil": U, "titel": M, "weiter_aus": True}) in Medienlotse.schreib
     assert client.delete(f"/api/v1/items/{'9' * 32}/continue", params={"profile_id": U}).status_code == 404
 
+def test_verlauf(client):
+    r = client.get("/api/v1/history", params={"profile_id": U}).json()
+    assert [(c["type"], c["id"]) for c in r["items"]] == [("episode", F1), ("movie", M)]
+    assert r["items"][0]["badge"] and r["items"][1]["badge"].startswith("Vor ") and r["items"][1]["title"] == "Matrix"
+
+
+def test_empfehlungen(client, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "EMPFEHLUNGEN", EMPFEHLUNG)
+    Medienlotse.schreib.clear()
+    q = {"profile_id": U}
+    r = client.get("/api/v1/recommendations", params=q).json()["items"]
+    assert [(c["id"], c["badge"], c["subtitle"]) for c in r] == [(M, "Von Luke", "Unbedingt schauen")]
+    zeilen = client.get("/api/v1/home", params=q).json()["rows"]
+    assert zeilen[0]["id"] == "empfohlen" and zeilen[0]["items"][0]["badge"] == "Von Luke"
+    ok = client.post(f"/api/v1/items/{M}/recommend", json={**q, "to_profile_id": "2" * 32, "note": "  Schau mal "})
+    assert ok.status_code == 200 and "Luke" in ok.json()["message"]
+    assert ("/intern/empfehlungen", {"von": U, "an": "2" * 32, "titel": M, "notiz": "Schau mal"}) in Medienlotse.schreib
+    assert client.get(f"/api/v1/items/{M}", params=q).json()["recommendation_label"] == "Empfehlung ausblenden"
+    assert client.get(f"/api/v1/items/{S}", params=q).json()["recommendation_label"] == ""
+    assert client.delete(f"/api/v1/items/{M}/recommendation", params=q).json() == {"ok": True}
+    assert ("/intern/empfehlungen/9?profil=" + U, None) in Medienlotse.schreib
+    assert client.post(f"/api/v1/items/{'9' * 32}/recommend", json={**q, "to_profile_id": "2" * 32}).status_code == 404
+
+
+def test_ueberrasch_mich(client):
+    q = {"profile_id": U}
+    c = client.get("/api/v1/library/movies/surprise", params=q)
+    assert c.status_code == 200 and c.json()["type"] == "movie"
+    assert {client.get("/api/v1/library/movies/surprise", params=q).json()["id"] for _ in range(30)} >= {M}, "wechselt zwischen den Filmen"
+    assert client.get("/api/v1/library/series/surprise", params=q).json()["id"] == S
+    assert client.get("/api/v1/library/movies/surprise", params={**q, "f": "genre:Western"}).status_code == 404
+    assert client.get("/api/v1/library/movies/surprise", params={**q, "f": "unbekannt:x"}).status_code == 400
+
+
 def test_live_tv(client):
     q = {"profile_id": U}
     d = client.get("/api/v1/live", params=q).json()
     assert d["categories"] == ["Sport", "Nachrichten"]
-    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3,
+    assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3, "favorite": True,
                                   "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
     assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
     e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
@@ -514,6 +580,9 @@ def test_live_tv(client):
     assert client.get("/api/v1/live/3/catchup", params={**q, "start": 101}).status_code == 404
     assert client.get("/api/v1/live/99/catchup", params={**q, "start": 100}).status_code == 404
     st = client.get("/api/v1/live/3/streams", params=q).json()
+    assert st["status"] == {"state": "wechselt", "reason": "8 s kein Signal", "since": 5.0, "switches": 2, "seconds_without_picture": 3.5, "source": "2 Stream",
+                            "alternatives": ["1 Stream"]}
+    st.pop("status")
     assert st == {"current": "11", "streams": [{"id": "10", "label": "1 Stream · DE RTL FHD", "disturbed": True}, {"id": "11", "label": "2 Stream", "disturbed": False}]}
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "10"}).json() == {"ok": True}
     assert ("/intern/kanaele/3/wechseln", {"stream": 10}) in Medienlotse.schreib
@@ -521,6 +590,9 @@ def test_live_tv(client):
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "13"}).status_code == 404
     assert client.post("/api/v1/live/3/streams", json={"profile_id": U, "stream": "x"}).status_code == 400
     assert client.post("/api/v1/live/99/streams", json={"profile_id": U, "stream": "10"}).status_code == 404
+    assert client.put("/api/v1/live/3/favorite", json={"profile_id": U, "favorite": True}).json() == {"ok": True}
+    assert ("/intern/kanaele/3/favorit", {"profil": U, "favorit": True}) in Medienlotse.schreib
+    assert client.put("/api/v1/live/99/favorite", json={"profile_id": U, "favorite": True}).status_code == 404
     assert d["channels"][1]["logo"] is None and "marke" not in d["channels"][0] and "url" not in d["channels"][0]
     logo = client.get("/api/v1/live/3/logo")
     assert logo.status_code == 200 and logo.content == b"LOGO" and logo.headers["content-type"] == "image/png"
@@ -716,3 +788,11 @@ def test_logo_nur_von_oeffentlichen_rechnern():
     finally:
         monkey.undo()
 
+
+
+def test_vtt_verschieben():
+    from recommender.media_lotse import vtt_verschieben
+    vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500 line:90%\nHallo 00:00:09.000\n\n01:59:59.900 --> 02:00:00.000\nEnde"
+    out = vtt_verschieben(vtt, 1500)
+    assert "00:00:02.500 --> 00:00:04.000 line:90%" in out and "Hallo 00:00:09.000" in out and "02:00:01.400 --> 02:00:01.500" in out
+    assert "00:00:00.000 --> 00:00:01.000" in vtt_verschieben(vtt, -1500), "nie unter 0"

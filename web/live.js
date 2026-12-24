@@ -4,6 +4,7 @@ import { backButton, button, h, toast, waiting } from "./ui.js";
 import { focus, focusFirst } from "./nav.js";
 
 let data = null, loadedAt = 0, shown = [];   // `shown`: Sender in der Reihenfolge der zuletzt gezeigten Liste (Zapping)
+const FAV = "\u2605 Favoriten";   // Kennung des Favoriten-Reiters (kein echter Kategoriename)
 const state = { category: "", query: "" };
 
 async function channels() {
@@ -62,6 +63,15 @@ export function liveScreen(navBar, openChannel) {
     shot.classList.toggle("logo", contain);
     if (img) { shotImg.src = img.data; shotNote.textContent = note; }
   };
+  const favBtn = h("button", { type: "button", class: "btn", "data-key": "fav", hidden: true, onclick: async () => {
+    const c = rows.get(selected)?.c;
+    if (!c) return;
+    const on = !c.favorite;
+    try { await api.liveFavorite(c.id, on); } catch (e) { return toast(e.message); }
+    c.favorite = on; rows.get(c.id).star.hidden = !on; paintFav(c);
+    if (state.category === FAV && !on) { draw(); focusFirst(); }
+  } });
+  const paintFav = (c) => { favBtn.hidden = !c; if (c) favBtn.textContent = c.favorite ? "\u2605 Aus Favoriten entfernen" : "\u2606 Zu Favoriten"; };
   const note = h("p", { class: "muted", style: { padding: "0 var(--safe-x)" } });
   const rows = new Map(), epgCache = new Map();   // Sender-Kennung -> Zeile bzw. { zeit, programm }
   let timer, selected = "", epgTimer, ticker, refreshing = false;
@@ -90,7 +100,7 @@ export function liveScreen(navBar, openChannel) {
   };
 
   const showDetail = (p, c) => {
-    showShot(c, p);
+    showShot(c, p); paintFav(c);
     detail.replaceChildren(
       h("p", { class: "muted" }, c ? `${c.number ? c.number + "  " : ""}${c.name}` : ""),
       h("h2", {}, p?.title ?? "Keine Programmdaten"),
@@ -138,18 +148,18 @@ export function liveScreen(navBar, openChannel) {
 
   const draw = () => {
     const q = state.query.trim().toLowerCase();
-    const found = data.channels.filter((c) => (!state.category || c.categories.includes(state.category)) && (!q || c.name.toLowerCase().includes(q)));
+    const found = data.channels.filter((c) => (!state.category || (state.category === FAV ? c.favorite : c.categories.includes(state.category))) && (!q || c.name.toLowerCase().includes(q)));
     shown = found.map((c) => c.id);
     rows.clear();
     list.replaceChildren(...found.map((c) => {
-      const now = h("small", { class: "now" }), bar = h("i"), r = { c, now, bar };
+      const now = h("small", { class: "now" }), bar = h("i"), star = h("span", { class: "star", hidden: !c.favorite, "aria-label": "Favorit" }, "\u2605"), r = { c, now, bar, star };
       rows.set(c.id, r);
       return h("button", { type: "button", class: "channel", "data-key": "k" + c.id, "data-id": c.id, onclick: () => openChannel(c.id) },
         c.logo ? h("img", { src: c.logo, alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : h("span", { class: "no" }, c.number ?? ""),
-        h("span", { class: "n" }, h("b", {}, c.name), now, h("span", { class: "nowbar" }, bar)));
+        h("span", { class: "n" }, h("b", {}, c.name), now, h("span", { class: "nowbar" }, bar)), star);
     }));
     found.forEach(paint);
-    note.textContent = found.length ? "" : data.channels.length ? "Kein Sender passt." : "Noch keine Sender eingerichtet.";
+    note.textContent = found.length ? "" : state.category === FAV ? "Noch keine Favoriten: Sender markieren und „Zu Favoriten“ wählen." : data.channels.length ? "Kein Sender passt." : "Noch keine Sender eingerichtet.";
     for (const b of chips.children) b.setAttribute("aria-pressed", String((b.dataset.cat || "") === state.category));
     if (found.length && !rows.has(selected)) { selected = ""; select(found[0].id); }
     if (!found.length) { epgBox.replaceChildren(); detail.replaceChildren(); }
@@ -157,7 +167,7 @@ export function liveScreen(navBar, openChannel) {
   const input = h("input", { type: "search", placeholder: "Sender suchen", "aria-label": "Sender suchen", autocomplete: "off", "data-key": "q", value: state.query,
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { state.query = e.target.value; draw(); }, 250); } });
   const el = h("section", { class: "screen scroll live favorites" }, navBar("live"), h("div", { class: "head" }, h("h1", {}, "Live-TV")),
-    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, h("div", { class: "liveside" }, shot, detail)));
+    h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, h("div", { class: "liveside" }, shot, favBtn, detail)));
   // Rechts springt von der Senderliste ins Programm, links zurück.
   el.onKey = (e) => {
     const inList = list.contains(document.activeElement), inEpg = epgBox.contains(document.activeElement);
@@ -167,7 +177,7 @@ export function liveScreen(navBar, openChannel) {
   };
   const load = async () => {
     const d = await channels();
-    chips.replaceChildren(...["", ...d.categories].map((name) => h("button", { type: "button", class: "btn", "data-cat": name, "data-key": "c-" + name,
+    chips.replaceChildren(...["", FAV, ...d.categories].map((name) => h("button", { type: "button", class: "btn", "data-cat": name, "data-key": "c-" + name,
       onclick: () => { state.category = name; draw(); } }, name || "Alle")));
     draw();
     ticker = setInterval(tick, 20_000);
@@ -181,8 +191,8 @@ export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn ein
   const title = h("h1"), sub = h("p", { class: "muted" }), msg = h("p", { class: "livemsg", role: "status" });
   const streamBtn = button("Stream wählen", () => openStreams(), { icon: "versions", bare: true, hidden: true, style: { display: "none" } });
   const osd = h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave), streamBtn), title, sub));
-  const overlay = h("div");
-  const screen = h("section", { class: "screen player show" }, video, msg, osd, overlay);
+  const overlay = h("div"), numBox = h("div", { class: "livenum", "aria-live": "polite" }), wait = h("div", { class: "livewait", hidden: true }, h("i"));
+  const screen = h("section", { class: "screen player show" }, video, msg, wait, numBox, osd, overlay);
   let player = null, hide;
   const poke = () => { screen.classList.add("show"); clearTimeout(hide); hide = setTimeout(() => screen.classList.remove("show"), 4000); };
   const step = (d) => {
@@ -190,6 +200,35 @@ export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn ein
     if (start || i < 0 || shown.length < 2) return false;
     zap(shown[(i + d + shown.length) % shown.length]);
     return true;
+  };
+  // ---- Sender per Zifferneingabe: 1–4 Ziffern, nach kurzer Pause (oder OK) wird umgeschaltet --------------
+  let num = "", numTimer;
+  const goNumber = () => {
+    clearTimeout(numTimer);
+    const n = Number(num); num = ""; numBox.textContent = "";
+    const c = data?.channels.find((x) => x.number === n);
+    if (!c) return toast(`Kein Sender ${n}`);
+    if (c.id !== id) zap(c.id);
+  };
+  const digit = (d) => { num = (num + d).slice(-4); numBox.textContent = num; clearTimeout(numTimer); numTimer = setTimeout(goNumber, 1600); };
+  // ---- Wartehinweis: Wenn das Bild fehlt, erklärt der Player, was gerade passiert (Wechsel der Quelle, Wartezeit) ----------------
+  let waitSince = 0, watch = null;
+  const stalled = (on) => {
+    if (on && !waitSince) waitSince = Date.now();
+    if (!on) { waitSince = 0; wait.hidden = true; }
+  };
+  const hint = async () => {
+    if (!waitSince || Date.now() - waitSince < 2500) return;
+    const s = await api.liveStreams(id).catch(() => null);
+    if (!waitSince) return;
+    const sec = Math.round((Date.now() - waitSince) / 1000), st = s?.status;
+    let text = `${start ? "Sendung" : "Sender"} lädt … ${sec} s`;
+    if (st?.state === "wechselt") text = `Sender hakt${st.reason ? ` (${st.reason})` : ""} – es geht gleich weiter, wechsle die Quelle … ${sec} s`;
+    else if (st?.state === "wartet") text = `Gerade liefert keine Quelle – ich versuche es weiter … ${sec} s`;
+    else if (st?.alternatives?.length && sec > 12) text = `Sender lädt langsam … ${sec} s. Falls es nicht besser wird: „Stream wählen“ (Alternative: ${st.alternatives[0]})`;
+    msg.textContent = text;
+    wait.hidden = false; wait.firstChild.style.width = `${Math.min(100, (sec / 15) * 100)}%`;
+    poke();
   };
   // ---- Stream wählen: die Alternativen des zusammengefassten Senders -----------------
   let streams = null, opener = null;
@@ -219,7 +258,9 @@ export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn ein
   function closeStreams() { overlay.replaceChildren(); focus(opener || streamBtn); poke(); }
   screen.onKey = (e) => {
     poke();
-    if (overlay.firstChild) return ["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key) ? (closeStreams(), true) : false;   // Menü offen: Hoch/Runter wählen dort, nicht den Sender
+    if (overlay.firstChild) return ["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key) ? (closeStreams(), true) : false;
+    if (!start && /^[0-9]$/.test(e.key)) { digit(e.key); return true; }
+    if (num && e.key === "Enter") { goNumber(); return true; }   // Menü offen: Hoch/Runter wählen dort, nicht den Sender
     if (["ArrowUp", "ChannelUp", "PageUp"].includes(e.key)) return step(-1) || true;
     if (["ArrowDown", "ChannelDown", "PageDown"].includes(e.key)) return step(1) || true;
     return false;
@@ -236,8 +277,10 @@ export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn ein
     msg.textContent = "Sender wird geöffnet …";
     player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: start ? api.liveCatchupUrl(id, start) : api.liveUrl(id) },
       { enableWorker: false, liveBufferLatencyChasing: !start, lazyLoad: false });
-    player.on(mpegts.Events.ERROR, () => { msg.textContent = start ? "Die Sendung ist im Archiv gerade nicht abrufbar (vielleicht ist kein Anbieterplatz frei)." : "Der Sender liefert gerade kein Bild."; });
-    video.addEventListener("playing", () => { msg.textContent = ""; }, { once: true });
+    player.on(mpegts.Events.ERROR, () => { stalled(false); msg.textContent = start ? "Die Sendung ist im Archiv gerade nicht abrufbar (vielleicht ist kein Anbieterplatz frei)." : "Der Sender liefert gerade kein Bild."; });
+    video.addEventListener("playing", () => { msg.textContent = ""; stalled(false); });
+    for (const ev of ["waiting", "stalled"]) video.addEventListener(ev, () => stalled(true));
+    stalled(true); watch = setInterval(hint, 2000);
     if (start) {
       api.liveEpg(id).then((e) => { const p = e.programmes.find((x) => x.start === start); if (p) sub.textContent = `Archiv: ${p.title} · ${clock(p.start)}–${clock(p.stop)}`; }).catch(() => {});
       sub.textContent = "Archiv";
@@ -247,6 +290,6 @@ export function livePlayer(id, { leave, zap, start }) {   // `start`: Beginn ein
     player.play().catch(() => { msg.textContent = "Zum Starten antippen."; video.addEventListener("click", () => { video.play(); msg.textContent = ""; }, { once: true }); });
     poke();
   }
-  const close = () => { clearTimeout(hide); if (player) { player.destroy(); player = null; } video.removeAttribute("src"); };
+  const close = () => { clearTimeout(hide); clearTimeout(numTimer); clearInterval(watch); if (player) { player.destroy(); player = null; } video.removeAttribute("src"); };
   return { screen, open, close };
 }

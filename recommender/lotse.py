@@ -13,6 +13,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
@@ -72,10 +73,15 @@ def _streams(a: dict | None) -> list[dict]:
     return out
 
 
+def _hinweis(x: dict | None) -> dict | None:
+    return {"text": x["text"], "in_s": int(x["in_s"])} if x else None
+
+
 class Lotse:
     """Liefert Titel, Profile und Nutzerdaten; `token` und `base` werden nur für den Abruf gebraucht."""
     hat_merkliste = True
     hat_weiter_aus = True
+    hat_verlauf = True
 
     def __init__(self, base_url: str, token: str, fetch: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
         self.base, self.token, self._now = base_url.rstrip("/"), token, now
@@ -94,6 +100,8 @@ class Lotse:
         self._profile_zeit: float | None = None
         self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
+        self._hinweis_zeit = -1e9
+        self._hinweis_wert: dict | None = None
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
         self._personen: dict[str, dict] = {}           # Personenkennung -> {name, bild, titel: {Titelkennung: Rolle}} aus den Besetzungen
         self._person_info: dict[str, tuple[float, dict]] = {}   # Personenkennung -> (Zeit, Lebenslauf vom Medienlotsen)
@@ -129,21 +137,29 @@ class Lotse:
         prof = next((p for p in self._profile if p["id"] == user_id), None)
         return prof is not None and prof.get("max_alter") is None
 
-    def live_kanaele(self) -> dict:
-        """Senderliste mit Kategorien, kurz gemerkt. Die Adresse des Stroms bleibt im Backend (nur die Marke wird gebraucht)."""
+    def live_kanaele(self, profil: str | None = None) -> dict:
+        """Senderliste mit Kategorien, kurz gemerkt (je Profil, wegen der Favoriten). Die Adresse des Stroms bleibt im Backend (nur die Marke wird gebraucht)."""
         with self._lock:
-            z = getattr(self, "_live", None)
+            z = getattr(self, "_live", {}).get(profil)
             if z and self._now() - z[0] < LIVE_MERKEN:
                 return z[1]
-        roh = self._fetch("/intern/kanaele")
+        roh = self._fetch("/intern/kanaele" + (f"?profil={urllib.parse.quote(profil)}" if profil else ""))
         kanaele = [{"id": str(k["id"]), "number": k.get("nummer"), "name": k["name"], "logo": k.get("logo") or None,
                     "group": k.get("gruppe") or None, "categories": list(k.get("kategorien") or []),
+                    "favorite": bool(k.get("favorit")),
                     "now": _sendung(k.get("jetzt")), "next": _sendung(k.get("danach")), "archive_days": int(k.get("archiv_tage") or 0),
                     "marke": str(k["url"]).rstrip("/").rsplit("/", 1)[-1].split(".")[0]} for k in roh.get("kanaele") or []]
         out = {"categories": list(roh.get("kategorien") or []), "channels": kanaele}
         with self._lock:
-            self._live = (self._now(), out)
+            if not hasattr(self, "_live"):
+                self._live = {}
+            self._live[profil] = (self._now(), out)
         return out
+
+    def live_favorit(self, profil: str, kanal: str, an: bool) -> None:
+        self._fetch(f"/intern/kanaele/{int(kanal)}/favorit", "PUT", {"profil": profil, "favorit": bool(an)})
+        with self._lock:
+            getattr(self, "_live", {}).pop(profil, None)
 
     def live_epg(self, kanal: str, von: float | None = None, bis: float | None = None) -> dict:
         """Programm eines Senders (Unix-Zeit) aus dem Medienlotsen."""
@@ -156,7 +172,11 @@ class Lotse:
         """Alternative Streams eines Senders; `current` ist nur gesetzt, solange der Sender läuft."""
         roh = self._fetch(f"/intern/kanaele/{int(kanal)}/streams")
         cur = roh.get("aktuell")
+        st = roh.get("status")
         return {"current": None if cur is None else str(cur),
+                "status": None if not st else {"state": st.get("zustand"), "reason": st.get("grund") or None, "since": st.get("seit"),
+                                               "switches": st.get("wechsel") or 0, "seconds_without_picture": st.get("ohne_bild_s") or 0,
+                                               "source": st.get("quelle"), "alternatives": list(st.get("alternativen") or [])},
                 "streams": [{"id": str(x["id"]), "label": " · ".join(t for t in (x.get("quelle"), x.get("name")) if t) or f"Stream {i}",
                              "disturbed": bool(x.get("gestoert"))} for i, x in enumerate(roh.get("streams") or [], 1)]}
 
@@ -414,6 +434,51 @@ class Lotse:
     def wunschsuche(self, user_id: str, text: str) -> list[dict]:
         from urllib.parse import quote
         return self._fetch(f"/intern/wunschsuche?profil={user_id}&q={quote(text)}")["treffer"]
+
+    # ---- Verlauf und Empfehlungen (Medienlotse: /intern/verlauf, /intern/empfehlungen) ----
+
+    def verlauf(self, user_id: str, limit: int = 60) -> list[tuple[dict, str | None]]:
+        """Zuletzt gesehene Titel, jüngste zuerst: (Titel, Zeit). Bei Serien die zuletzt angespielte Folge."""
+        self.auffrischen()
+        zeilen = self._fetch(f"/intern/verlauf?profil={user_id}&limit={int(limit)}")["verlauf"]
+        folgen = self._episoden([z["folge"] for z in zeilen if z.get("folge")])
+        out = []
+        for z in zeilen:
+            it = folgen.get(z["folge"]) if z.get("folge") else self._items.get(z["titel"])
+            if it is None and z.get("folge"):
+                it = self._items.get(z["titel"])       # Folge unbekannt: dann die Serie
+            if it is not None:
+                out.append((it, z["zuletzt"]))
+        return self._paare(user_id, out)
+
+    def _paare(self, user_id: str, paare: list[tuple[dict, str | None]]) -> list[tuple[dict, str | None]]:
+        mit = self._mit(user_id, [i for i, _ in paare])
+        return [(m, z) for m, (_, z) in zip(mit, paare)]
+
+    def empfehlungen(self, user_id: str) -> list[dict]:
+        """Offene Empfehlungen an dieses Profil: `id`, `von_name`, `notiz`, `seit`, `titel` (Katalog-Titel, aufgelöst)."""
+        self.auffrischen()
+        out = []
+        for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]:
+            it = self._items.get(e["titel"])
+            if it is not None:
+                out.append({**e, "item": self._mit(user_id, [it])[0]})
+        return out
+
+    def empfohlene_titel(self, user_id: str) -> set[str]:
+        return {e["titel"] for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]}
+
+    def empfehlung_neu(self, von: str, an: str, titel: str, notiz: str = "") -> None:
+        self._fetch("/intern/empfehlungen", "POST", {"von": von, "an": an, "titel": titel, "notiz": notiz})
+
+    def empfehlung_weg(self, user_id: str, titel: str) -> int:
+        """Blendet alle offenen Empfehlungen dieses Titels aus; gibt ihre Zahl zurück."""
+        n = 0
+        for e in self._fetch(f"/intern/empfehlungen?profil={user_id}")["empfehlungen"]:
+            if e["titel"] == titel:
+                self._fetch(f"/intern/empfehlungen/{int(e['id'])}?profil={user_id}", "DELETE")
+                n += 1
+        return n
 
     def zeit_status(self, user_id: str) -> dict:
         """Tageslimit und Schlafenszeit des Profils (`rest_s` None = keine Grenze)."""
@@ -979,6 +1044,23 @@ class Lotse:
             return {"MediaSources": [{**q, "SupportsDirectPlay": True}], "PlaySessionId": sitzung}
         self._hls[sitzung] = r["sitzung"]
         return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
+
+    def schaut(self, user_id: str, item_id: str, event: str, position_ms: int | None, duration_ms: int | None) -> dict | None:
+        """Meldet dem Medienlotsen, wer was schaut („Wer schaut gerade?“). Antwort: der Wartungshinweis, falls einer läuft."""
+        r = self._fetch("/intern/schaut", "POST", {"profil": user_id, "titel": item_id, "ereignis": event,
+                                                   "position_ms": position_ms, "dauer_ms": duration_ms})
+        return _hinweis(r.get("hinweis"))
+
+    def hinweis(self) -> dict | None:
+        """Der Wartungshinweis für Oberflächen ohne laufende Wiedergabe; höchstens alle 10 Sekunden gefragt."""
+        jetzt = time.monotonic()
+        if jetzt - self._hinweis_zeit > 10:
+            self._hinweis_zeit = jetzt
+            try:
+                self._hinweis_wert = _hinweis(self._fetch("/intern/hinweis").get("hinweis"))
+            except Exception:  # noqa: BLE001 - ein Hinweis ist nie wichtiger als die Anzeige
+                self._hinweis_wert = None
+        return self._hinweis_wert
 
     def report_stopped(self, device_id: str, item_id: str, play_session: str) -> None:
         sid = self._hls.pop(play_session, None)

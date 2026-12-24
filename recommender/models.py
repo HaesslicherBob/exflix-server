@@ -200,6 +200,17 @@ class ContinueHidden(BaseModel):
     ok: bool = True
 
 
+class RecommendRequest(BaseModel):
+    profile_id: str
+    to_profile_id: str
+    note: str = Field("", max_length=140, description="Kurzer Text für den Empfänger, kann leer sein")
+
+
+class RecommendResult(BaseModel):
+    ok: bool = True
+    message: str = Field(description="Bestätigung, fertig formatiert")
+
+
 class Download(BaseModel):
     id: int
     item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
@@ -272,6 +283,7 @@ class Detail(Card):
     played_label: str = ""
     watchlist_label: str = Field("", description="Beschriftung des Merklisten-Knopfs; leer = Knopf ausblenden")
     continue_label: str = Field("", description="Beschriftung von „Aus Weiterschauen entfernen“; leer = Knopf ausblenden (Titel steht nicht dort oder Unterbau kennt es nicht)")
+    recommendation_label: str = Field("", description="Beschriftung von „Empfehlung ausblenden“; leer = Knopf ausblenden (niemand hat den Titel diesem Profil empfohlen)")
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
     available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")
@@ -437,11 +449,17 @@ class ProgressRequest(BaseModel):
     next_pressed: bool = Field(False, description="Nur bei `stop`: die Wiedergabe endet, weil der Zuschauer „Nächste Folge“ gewählt hat (nicht per Automatik). Der Medienlotse lernt daraus den Beginn des Abspanns der Serie")
 
 
+class Notice(BaseModel):
+    text: str = Field(description="Was der Administrator den Zuschauern sagen will, z. B. dass gleich gewartet wird")
+    in_s: int = Field(description="Sekunden bis zur Wartung; 0 = sie läuft schon, die Wiedergabe kann stocken und geht gleich weiter")
+
+
 class ProgressResult(BaseModel):
     saved: bool
     played: bool = False
     time_left_s: int | None = Field(None, description="Verbleibende Sehzeit des Profils (Tageslimit/Schlafenszeit); leer = keine Grenze. Bei 0: Wiedergabe beenden und `time_message` zeigen")
     time_message: str | None = None
+    notice: Notice | None = Field(None, description="Wartungshinweis des Medienlotsen. Anzeigen (mit Zähler bis `in_s`), solange er kommt; er verschwindet von selbst")
 
 
 class Status(BaseModel):
@@ -453,6 +471,7 @@ class Status(BaseModel):
     index: dict
     tmdb: bool
     trailers: str = Field("off", description="off | embed | stream: ob Trailer abrufbar sind und wie")
+    notice: Notice | None = Field(None, description="Wartungshinweis (nur mit Gerät), für Oberflächen, die gerade nichts abspielen")
 
 
 class Trailer(BaseModel):

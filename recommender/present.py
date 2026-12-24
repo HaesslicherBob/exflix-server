@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 from .backend import norm_id
 from .models import Card, Detail, Flags, Images, Person, PersonDetail, Profile, Season
@@ -313,3 +314,25 @@ def person_detail(p: dict, today: date | None = None) -> PersonDetail:
     return PersonDetail(id=norm_id(p["Id"]), name=p["Name"], image=img(p["Id"], "Primary", "p") if p.get("HatBild") else None,
                         biography=(info.get("bio") or "").strip() or None, facts=person_facts(info, today), items=cards,
                         message=None if n else "Keine Titel in deiner Bibliothek.")
+
+
+def ago_text(iso: str | None, now: datetime | None = None) -> str | None:
+    """„Heute“, „Gestern“, „Vor 3 Tagen“ … zu einer ISO-Zeit (UTC); Tage zählen nach deutscher Uhrzeit."""
+    if not iso:
+        return None
+    try:
+        zone = ZoneInfo("Europe/Berlin")
+        then = datetime.fromisoformat(iso)
+        then = (then if then.tzinfo else then.replace(tzinfo=timezone.utc)).astimezone(zone)
+        days = ((now or datetime.now(zone)).astimezone(zone).date() - then.date()).days
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
+    if days <= 0:
+        return "Heute"
+    if days == 1:
+        return "Gestern"
+    if days < 14:
+        return f"Vor {days} Tagen"
+    if days < 60:
+        return f"Vor {days // 7} Wochen"
+    return f"Vor {days // 30} Monaten"
