@@ -332,3 +332,6 @@ h2.note { font-size: 1.7rem; }
 .card.missing:focus-visible, .card.missing:hover { opacity: 1; }
 .card.missing .seen { background: var(--surface); color: var(--text); }
 .missing-part .row h2 { opacity: .8; }
+.profiles .app-download { margin-top: 4rem; text-align: center; }
+.profiles .app-download[hidden] { display: none; }
+.profiles .app-download .hint { margin: .8rem auto 0; overflow-wrap: anywhere; }

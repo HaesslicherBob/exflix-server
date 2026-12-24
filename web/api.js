@@ -31,6 +31,7 @@ export const api = {
   authStart: (name) => post("/auth/start", { name }),
   authPoll: (poll) => post("/auth/poll", { poll, cookie: true }),
   me: () => call("/me"),
+  appUpdate: () => call("/app/update?app=com.haesslicherbob.exflix"),
   home: () => after(`/home?${pid()}`),
   item: (id) => after(`/items/${id}?${pid()}`),
   person: (id) => call(`/persons/${id}?${pid()}`),

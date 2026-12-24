@@ -125,8 +125,23 @@ async function showProfiles(fresh) {
   mount("profiles", h("section", { class: "screen center profiles" }, h("h1", {}, "Wer schaut?"),
     h("div", { class: "list", "data-nav": "x" }, list.map((p) => h("button", {
       type: "button", class: "profile", "data-autofocus": p.id === session.profile?.id, onclick: () => (p.pin && p.id !== session.profile?.id ? askPin(p) : choose(p)) },
-      h("span", { style: { background: p.color } }, p.avatar ? h("img", { src: p.avatar, alt: "" }) : p.initial), p.name)))));
+      h("span", { style: { background: p.color } }, p.avatar ? h("img", { src: p.avatar, alt: "" }) : p.initial), p.name))),
+    h("div", { class: "app-download", id: "app-download", "data-nav": "x", hidden: true })));
   focusFirst();
+  appDownload();
+}
+// Die aktuelle Android-App zum Herunterladen (Tablet, Handy); fehlt sie auf dem Server, bleibt der Bereich weg.
+async function appDownload() {
+  let u;
+  try { u = await api.appUpdate(); } catch { return; }
+  const box = document.getElementById("app-download");
+  if (!box || !u || !u.url) return;
+  const mb = u.size ? ` · ${(u.size / 1048576).toFixed(1).replace(".", ",")} MB` : "";
+  box.replaceChildren(
+    h("a", { class: "btn", href: u.url, download: "", "data-key": "app-download" }, `Android-App herunterladen (Version ${u.version_name})`),
+    h("p", { class: "hint" }, `APK${mb}. Nach dem Download öffnen und die Installation bestätigen; der Browser braucht dafür einmalig die Erlaubnis „Unbekannte Apps installieren“.`),
+    h("p", { class: "hint" }, `SHA-256: ${u.sha256}`));
+  box.hidden = false;
 }
 // Wechsel in ein PIN-Profil: erst die PIN, die der Server prüft (und nach Fehlversuchen sperrt).
 function askPin(p) {
