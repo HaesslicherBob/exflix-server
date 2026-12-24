@@ -230,6 +230,19 @@ def test_weiterschauen_und_naechste_folge(lotse):
     assert lotse.next_up(U, S)["Id"] == F1, "ohne Verlauf die erste Folge"
 
 
+def test_weiterschauen_zaehlt_die_zuletzt_angespielte_folge(lotse):
+    lib_f, lib_s = (f["ItemId"] for f in lotse.folders())
+    # F2 früher angefangen, danach F1 zu Ende gesehen: die zuletzt gesehene (F1) bestimmt, nicht die ältere offene F2
+    lotse.nutzer.update({"daten": {F2: {"position_ms": 120_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-01"},
+                                   F1: {"position_ms": 0, "gesehen": True, "anzahl": 1, "zuletzt": "2026-12-03"}}, "favoriten": []})
+    assert lotse.resume(U, lib_s) == [], "die ältere offene Folge verdrängt nicht die zuletzt gesehene"
+    assert [x["Id"] for x in lotse.next_up_all(U, lib_s)] == [F2]
+    # umgekehrt: die offene Folge ist die jüngste -> sie steht bei Weiterschauen, kein „nächste“
+    lotse.nutzer["daten"][F2]["zuletzt"] = "2026-12-05"
+    lotse._nd.clear()
+    assert [x["Id"] for x in lotse.resume(U, lib_s)] == [F2] and lotse.next_up_all(U, lib_s) == []
+
+
 def test_filter_und_sortierung_nach_nutzerdaten(lotse):
     lotse.nutzer.update({"daten": {M: {"position_ms": 0, "gesehen": True, "anzahl": 3, "zuletzt": "2026-12-02"},
                                     "3" * 32: {"position_ms": 60_000, "gesehen": False, "anzahl": 0, "zuletzt": "2026-12-03"}}, "favoriten": ["3" * 32]})
