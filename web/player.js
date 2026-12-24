@@ -1,9 +1,13 @@
 import { api, session } from "./api.js";
 import { focus, focusFirst, setRoot } from "./nav.js";
-import { backButton, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
+import { backButton, bar, button, clock, fullscreen, h, relabel, toast, waiting } from "./ui.js";
 
 const HIDE_AFTER = 4000;
 const NEXT_BEFORE_END = 25_000;   // wie in der TV-App
+const PATIENCE_MAX = 45;          // so oft (alle 2 s) wird gewartet, wenn der Server nicht antwortet, z. B. beim Neustart
+const STALL_SHOW = 3;             // Sekunden Stocken, bis „gleich geht's weiter“ erscheint
+const STALL_ALT = 12;             // Sekunden Stocken, bis eine andere Quelle angeboten wird
+const BUFFER_GOAL = 8;            // Sekunden Vorlauf, die als „Puffer voll“ gelten
 
 // ---- Einstellungen je Profil (auf diesem Gerät gespeichert) ----------------
 const DEFAULTS = { size: 100, color: "#ffffff", bg: 60, raise: 0, delay: 0, speed: 1, step: 0 };   // step 0 = Vorgabe des Servers
@@ -42,8 +46,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   skipBtn.hidden = true;
   // Wie in der TV-App: In den letzten 25 s „Nächste Folge“ anbieten, auch bei ausgeblendeter Leiste. Ohne Eingabe läuft die nächste Folge am Ende von selbst.
   const nextOverlay = button("Nächste Folge", () => info?.next && goNext(), { icon: "next", primary: true, "data-skip": true });
+  const notice = h("div", { class: "notice", role: "status", hidden: true });   // Wartungshinweis des Administrators
   nextOverlay.hidden = true;
-  const screen = h("section", { class: "screen player show" }, castStyle, video, overlay, skipBtn, nextOverlay,
+  const screen = h("section", { class: "screen player show" }, castStyle, video, overlay, notice, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x", class: "seekwrap" }, thumb, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, backStep,
@@ -73,6 +78,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   }
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
+  let patience = 0, tried = new Set(), versions = [], stallTimer = null, stallAt = 0, noticeTimer = null;
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
@@ -80,7 +86,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     const no = ++loadNo;
     finish();
     lastChoice = choice;
-    busy(fails ? "Verbindung wird neu aufgebaut …" : "Wird geladen …");
+    stallStop();
+    busy(patience ? "Der Medienlotse startet gerade neu. Gleich geht's weiter …" : fails ? `Verbindung wird neu aufgebaut … (Versuch ${fails} von ${retryMax})` : "Wird geladen …",
+      patience ? patience / PATIENCE_MAX : fails ? fails / retryMax : undefined);
     waitTimer = setTimeout(() => busy("Die Verbindung zur Quelle wird aufgebaut …"), 4000);
     let data;
     try {
@@ -88,8 +96,13 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     } catch (e) {
       clearTimeout(waitTimer);
       if (no !== loadNo || closed) return;
+      // Der Server ist nicht erreichbar (Neustart, Wartung): bis zu 90 Sekunden geduldig warten, mit Fortschrittsanzeige.
+      const down = e.status === 0 || (e.status >= 502 && e.status <= 504);
+      if (down && patience < PATIENCE_MAX) { patience++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 2000); return; }
+      patience = 0;
       // Mitten in einer Wiederherstellung: Anfrage nach kurzer Pause wiederholen, bis die Versuche aufgebraucht sind.
       if (fails && fails < retryMax) { fails++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 1000); return; }
+      if (switchSource(choice)) return;     // nichts mehr zu machen mit dieser Quelle: die nächste versuchen
       return fail(e.message);
     }
     clearTimeout(waitTimer);
@@ -97,6 +110,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       return void api.progress({ item_id: data.item_id, session_id: data.session_id, event: "stop" }, true).catch(() => {});
     }
     info = data;
+    patience = 0;
+    versions = info.versions;
+    const chosen = versions.find((v) => v.selected);
+    if (chosen) tried.add(chosen.id);
     resumeAt = okFrom = info.start_ms;
     retryMax = info.retry_max ?? 3;
     started = recovered = false;
@@ -147,11 +164,16 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // an der aktuellen Position und mit gleicher Ton- und Untertitelwahl. Erst nach `retry_max` Fehlversuchen in Folge ein Fehler.
   function recover() {
     if (closed || !info) return;
-    if (++fails > retryMax) { fails = 0; return fail("Die Wiedergabe ist fehlgeschlagen."); }
     const audio = info.audio_tracks.find((t) => t.selected)?.index;
     const sub = info.subtitle_tracks.find((t) => t.selected)?.index;
-    load({ start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id,
-      ...(audio != null ? { audio_index: audio, subtitle_index: sub ?? -1 } : {}) });
+    const choice = { start_ms: Math.round(position()), version_id: info.versions.find((v) => v.selected)?.id,
+      ...(audio != null ? { audio_index: audio, subtitle_index: sub ?? -1 } : {}) };
+    if (++fails > retryMax) {
+      if (switchSource({ ...choice, version_id: undefined })) return;    // erst eine andere Quelle, dann der Fehler
+      fails = 0;
+      return fail("Die Wiedergabe ist fehlgeschlagen.");
+    }
+    load(choice);
   }
 
   function finish() {
@@ -175,7 +197,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function report(event, last = false) {
     api.progress({ item_id: info.item_id, session_id: info.session_id, event, ...(event === "stop" && nextPressed ? { next_pressed: true } : {}),
       position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last)
-      .then((r) => { if (!last && info) watchTime(r); }).catch(() => {});
+      .then((r) => { if (!last && info) { showNotice(r?.notice); watchTime(r); } }).catch(() => {});
   }
 
   // Tageslimit und Schlafenszeit (Medienlotse): Hinweis bei 5 und 1 Minute, bei 0 endet die Wiedergabe.
@@ -193,8 +215,68 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     else if (left <= 300 && warned < 1) { warned = 1; toast(`Noch ${Math.ceil(left / 60)} Minuten Fernsehzeit`); }
   }
 
+  // Wartungshinweis: erscheint, sobald der Medienlotse einen meldet (mit jeder Fortschrittsmeldung), und zählt bis zur Wartung herunter.
+  function showNotice(n) {
+    clearInterval(noticeTimer);
+    notice.hidden = !n;
+    if (!n) return;
+    const until = Date.now() + n.in_s * 1000;
+    const draw = () => {
+      const s = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      notice.textContent = s > 0 ? `Wartung in ${s >= 60 ? `${Math.ceil(s / 60)} Min.` : `${s} s`}: ${n.text}` : "Wartung läuft: Die Wiedergabe stockt kurz und geht gleich weiter.";
+    };
+    draw();
+    noticeTimer = setInterval(draw, 1000);
+  }
+
+  // Eine andere Quelle derselben Folge oder desselben Films, die noch nicht versucht wurde.
+  const alternative = () => versions.find((v) => v.available !== false && !tried.has(v.id));
+  function switchSource(choice) {
+    const alt = alternative();
+    if (!alt || closed) return false;
+    tried.add(alt.id);
+    fails = patience = 0;
+    toast(`Quelle wechselt: ${alt.label}`);
+    load({ ...choice, version_id: alt.id });
+    return true;
+  }
+
+  // Stockt das Bild, sagt die Anzeige, dass es gleich weitergeht, zeigt den Puffer und bietet später eine andere Quelle an.
+  const ahead = () => {
+    const b = video.buffered, t = video.currentTime;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return b.end(i) - t;
+    return 0;
+  };
+  function stallStart() {
+    if (stallTimer || !info) return;
+    stallAt = Date.now();
+    stallTimer = setInterval(stallDraw, 500);
+  }
+  function stallStop() {
+    clearInterval(stallTimer);
+    stallTimer = null;
+    if (info && !screen.querySelector("[data-modal]")) busy("");
+  }
+  function stallDraw() {
+    if (!info || screen.querySelector("[data-modal]")) return;
+    const secs = (Date.now() - stallAt) / 1000;
+    if (secs < STALL_SHOW) return;
+    const alt = secs >= STALL_ALT ? alternative() : null;
+    const had = overlay.querySelector(".stall .buttons");
+    overlay.replaceChildren(h("div", { class: "center wait stall", style: { height: "100%" } }, h("div", { class: "spinner" }),
+      h("p", {}, "Das Bild stockt. Gleich geht's weiter …"), bar(Math.min(1, ahead() / BUFFER_GOAL)),
+      h("p", { class: "muted" }, `Puffer ${Math.min(Math.round(ahead()), BUFFER_GOAL)} von ${BUFFER_GOAL} s`),
+      alt ? h("div", { class: "buttons", "data-nav": "x" }, button(`Andere Quelle versuchen: ${alt.label}`, () => {
+        tried.add(alt.id);
+        stallStop();
+        toast(`Quelle wechselt: ${alt.label}`);
+        load({ start_ms: Math.round(position()), version_id: alt.id });
+      }, { icon: "versions" })) : ""));
+    if (alt && !had) focusFirst();
+  }
+
   // ---- Anzeige -------------------------------------------------------------
-  function busy(text) { overlay.replaceChildren(text ? waiting(text) : ""); }
+  function busy(text, share) { overlay.replaceChildren(text ? waiting(text, share) : ""); }
 
   function fail(text) {
     fails = 0;
@@ -274,7 +356,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       closeMenu(); if (!t.selected) pick(); // schon aktiv: nur schließen
     }, { "aria-pressed": String(!!t.selected), "data-autofocus": t.selected, class: `btn${t.available === false ? " off" : ""}` });
     const parts = kind === "version"
-      ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => load({ start_ms: at().start_ms, version_id: v.id })))]
+      ? [h("h2", {}, "Version"), info.versions.map((v) => option(v, () => { tried = new Set(); load({ start_ms: at().start_ms, version_id: v.id }); }))]
       : [h("h2", {}, "Ton"), info.audio_tracks.map((t) => option(t, () => load({ ...at(), audio_index: t.index, subtitle_index: burned() ?? null }))),
         h("h2", { style: { marginTop: "1.4rem" } }, "Untertitel"),
         option({ label: "Aus", selected: !info.subtitle_tracks.some((t) => t.selected) }, () => subtitles(null, at(), audio())),
@@ -323,6 +405,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Ereignisse ----------------------------------------------------------
   video.addEventListener("playing", () => {
     if (!info) return;
+    stallStop();
     if (!screen.querySelector("[data-modal]")) busy("");
     if (!started) {
       started = true;
@@ -333,7 +416,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     draw();
     show();
   });
-  video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")); });
+  video.addEventListener("waiting", () => { if (info && !screen.querySelector("[data-modal]")) busy(""), overlay.append(waiting("")), stallStart(); });
   video.addEventListener("pause", () => { if (info && started) { report("progress"); draw(); show(); } });
   video.addEventListener("timeupdate", () => {
     if (!info || target != null) return;
@@ -409,6 +492,8 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       closed = true;
       window.removeEventListener("pagehide", onHide);
       for (const t of [hideTimer, seekTimer, waitTimer, clickTimer]) clearTimeout(t);
+      clearInterval(stallTimer);
+      clearInterval(noticeTimer);
       finish();
     },
   };

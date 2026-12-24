@@ -121,8 +121,12 @@ export const title = (c) => {
 };
 export const meta = (parts) => h("p", { class: "meta" }, parts.map((t) => h("span", {}, t)));
 
-export const waiting = (text) => h("div", { class: "center wait", style: { height: "100%" } },
-  h("div", { class: "spinner" }), h("p", {}, text));
+// `share` (0 bis 1) zeigt zusätzlich einen Fortschrittsbalken, z. B. Versuche beim Neuaufbau oder Puffer beim Stocken.
+export const waiting = (text, share) => h("div", { class: "center wait", style: { height: "100%" } },
+  h("div", { class: "spinner" }), h("p", {}, text), share == null ? "" : bar(share));
+
+export const bar = (share) => h("div", { class: "bar", role: "progressbar", "aria-valuenow": Math.round(share * 100) },
+  h("i", { style: { width: `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` } }));
 
 let toastTimer;
 export function toast(text) {

@@ -152,9 +152,10 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         except HTTPException:     # ohne Gerät nur das, was die Anmeldeseite zeigt
             return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=None, last_error=None,
                             index={}, tmdb=False, trailers="off")
+        notice = getattr(jf, "hinweis", lambda: None)()
         return m.Status(name=config.APP_NAME, version=__version__, ready=svc.ready, last_refresh=svc.last_refresh,
                         last_error=svc.last_error, index=index.stats(), tmdb=tmdb.enabled,
-                        trailers=trailer_mode())
+                        trailers=trailer_mode(), notice=m.Notice(**notice) if notice else None)
 
     @offen.post("/auth/start", tags=["Gerät"])
     def auth_start(request: Request, body: m.AuthStart) -> m.AuthStarted:
@@ -401,6 +402,14 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def progress(body: m.ProgressRequest) -> m.ProgressResult:
         iid, uid = item_id(body.item_id), user_id(body.profile_id)
         result = save_progress(jf, body)
+        meldung = getattr(jf, "schaut", None)
+        if meldung:    # „Wer schaut gerade?“ im Medienlotsen, und der Wartungshinweis kommt mit der Antwort zurück
+            try:
+                notice = meldung(uid, iid, body.event, body.position_ms, body.duration_ms)
+                if notice:
+                    result = result.model_copy(update={"notice": m.Notice(**notice)})
+            except Exception as e:  # noqa: BLE001
+                log.warning("Zuschauer nicht gemeldet: %s", e)
         if body.event == "stop" and body.next_pressed and body.position_ms and body.duration_ms and hasattr(jf, "abspann_lernen"):
             jf.abspann_lernen(iid, body.position_ms, body.duration_ms)
         if result.played:

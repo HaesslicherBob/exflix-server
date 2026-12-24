@@ -26,6 +26,7 @@ ANFRAGEN = {"geheim-ok": {"status": "ok", "token": "neuer-schluessel"}, "geheim-
 HEADER = {"Authorization": "Bearer tv-schluessel"}
 BILDER = []
 ZEIT = {"rest_s": None, "text": None}
+HINWEIS = [None]    # Wartungshinweis des Fake-Medienlotsen
 EMPFEHLUNG = [{"id": 9, "von": "2" * 32, "von_name": "Luke", "titel": M, "seit": "2026-12-23T10:00:00", "notiz": "Unbedingt schauen"}]
 EMPFEHLUNGEN = []
 WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
@@ -121,6 +122,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "4")
             self.end_headers()
             return self.wfile.write(b"JPEG")
+        if self.path == "/intern/hinweis":
+            return self._json({"hinweis": HINWEIS[0]})
         if self.path.endswith("/zeit"):
             return self._json(ZEIT)
         if self.path.startswith("/intern/profil/"):
@@ -195,6 +198,9 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.endswith("/sehzeit") or self.path == "/intern/abspann":
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
+        if self.path == "/intern/schaut":
+            Medienlotse.schreib.append((self.path, body))
+            return self._json({"hinweis": HINWEIS[0]})
         if self.path == "/intern/geraete/pruefen":
             g = GERAETE.get(body.get("token"))
             return self._json(g, 200) if g else self._json({"detail": "Unbekanntes Gerät"}, 401)
@@ -412,6 +418,23 @@ def test_sehzeit_sperrt_start_und_meldet_rest(client):
         assert client.post("/api/v1/progress", json={**kopf, "event": "stop", "position_ms": 70_000}).json()["time_left_s"] is None
     finally:
         ZEIT.update(rest_s=None, text=None)
+
+
+def test_wer_schaut_und_wartungshinweis(client):
+    Medienlotse.schreib.clear()
+    HINWEIS[0] = None
+    kopf = {"item_id": M, "profile_id": U, "session_id": "sitzung-3"}
+    r = client.post("/api/v1/progress", json={**kopf, "event": "progress", "position_ms": 90_000, "duration_ms": 3_600_000}).json()
+    assert r["notice"] is None
+    assert ("/intern/schaut", {"profil": U, "titel": M, "ereignis": "progress", "position_ms": 90_000, "dauer_ms": 3_600_000}) in Medienlotse.schreib
+    HINWEIS[0] = {"text": "Wartung in 5 Minuten", "in_s": 300, "ab": 1, "gesetzt": 0}
+    try:
+        r = client.post("/api/v1/progress", json={**kopf, "event": "progress", "position_ms": 100_000}).json()
+        assert r["notice"] == {"text": "Wartung in 5 Minuten", "in_s": 300}
+        assert client.post("/api/v1/progress", json={**kopf, "event": "start"}).json()["notice"]["in_s"] == 300, "auch beim Start"
+        assert client.get("/api/v1/status").json()["notice"]["text"] == "Wartung in 5 Minuten"
+    finally:
+        HINWEIS[0] = None
 
 
 def test_naechste_folge_meldet_abspann(client):

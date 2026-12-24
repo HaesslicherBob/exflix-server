@@ -73,6 +73,10 @@ def _streams(a: dict | None) -> list[dict]:
     return out
 
 
+def _hinweis(x: dict | None) -> dict | None:
+    return {"text": x["text"], "in_s": int(x["in_s"])} if x else None
+
+
 class Lotse:
     """Liefert Titel, Profile und Nutzerdaten; `token` und `base` werden nur für den Abruf gebraucht."""
     hat_merkliste = True
@@ -96,6 +100,8 @@ class Lotse:
         self._profile_zeit: float | None = None
         self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
+        self._hinweis_zeit = -1e9
+        self._hinweis_wert: dict | None = None
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
         self._personen: dict[str, dict] = {}           # Personenkennung -> {name, bild, titel: {Titelkennung: Rolle}} aus den Besetzungen
         self._person_info: dict[str, tuple[float, dict]] = {}   # Personenkennung -> (Zeit, Lebenslauf vom Medienlotsen)
@@ -1002,6 +1008,23 @@ class Lotse:
             return {"MediaSources": [{**q, "SupportsDirectPlay": True}], "PlaySessionId": sitzung}
         self._hls[sitzung] = r["sitzung"]
         return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
+
+    def schaut(self, user_id: str, item_id: str, event: str, position_ms: int | None, duration_ms: int | None) -> dict | None:
+        """Meldet dem Medienlotsen, wer was schaut („Wer schaut gerade?“). Antwort: der Wartungshinweis, falls einer läuft."""
+        r = self._fetch("/intern/schaut", "POST", {"profil": user_id, "titel": item_id, "ereignis": event,
+                                                   "position_ms": position_ms, "dauer_ms": duration_ms})
+        return _hinweis(r.get("hinweis"))
+
+    def hinweis(self) -> dict | None:
+        """Der Wartungshinweis für Oberflächen ohne laufende Wiedergabe; höchstens alle 10 Sekunden gefragt."""
+        jetzt = time.monotonic()
+        if jetzt - self._hinweis_zeit > 10:
+            self._hinweis_zeit = jetzt
+            try:
+                self._hinweis_wert = _hinweis(self._fetch("/intern/hinweis").get("hinweis"))
+            except Exception:  # noqa: BLE001 - ein Hinweis ist nie wichtiger als die Anzeige
+                self._hinweis_wert = None
+        return self._hinweis_wert
 
     def report_stopped(self, device_id: str, item_id: str, play_session: str) -> None:
         sid = self._hls.pop(play_session, None)
