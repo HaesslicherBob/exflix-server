@@ -28,6 +28,9 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/items/{id}` | `profile_id` | `Detail` |
 | GET `/items/{id}/similar` | `profile_id` | `ItemList` |
 | GET `/series/{id}/episodes` | `season_id`, `profile_id` | `Episodes` |
+| GET `/series/{id}/missing` | `profile_id` | `Missing`: Staffeln und Folgen, die bei TMDB stehen, aber nicht in der Bibliothek liegen (`seasons`, `episodes`, mit `upcoming` und dem eigenen `wish`), dazu `orders` (andere Folgenreihenfolgen). `Season.number` verbindet eine Staffel mit `episodes[].season`. Nur mit Medienlotse, sonst leer |
+| POST `/series/{id}/missing/wish` | `MissingWishRequest` (`season`, `episode` leer = ganze Staffel) | `Missing`: nur ein Wunsch, kein Download und keine Suche bei Anbietern. Nummer des Wunsches negativ; zurückziehen mit DELETE `/wishes/{id}`. Der Wunsch steht auch in `/wishes` (`item_id` = die Serie) |
+| GET `/series/{id}/orders/{order_id}` | `profile_id` | `EpisodeOrder`: andere Reihenfolge (z. B. DVD) mit den vorhandenen Folgen als `item`, fehlende ohne |
 | GET `/series/{id}/next` | `profile_id` | `Card` |
 | GET `/search` | `q`, `profile_id` | `ItemList` |
 | PUT `/items/{id}/favorite`, `/items/{id}/played` | `{"profile_id", "on"}` | `Flags` |

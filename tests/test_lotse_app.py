@@ -26,6 +26,14 @@ ANFRAGEN = {"geheim-ok": {"status": "ok", "token": "neuer-schluessel"}, "geheim-
 HEADER = {"Authorization": "Bearer tv-schluessel"}
 BILDER = []
 ZEIT = {"rest_s": None, "text": None}
+FEHLEND = {"staffeln": [{"staffel": 0, "name": "Extras", "anzahl": 2, "datum": "2021-02-01", "kommt": False, "extras": True, "wunsch": None},
+                        {"staffel": 2, "name": "Staffel 2", "anzahl": 4, "datum": "2021-06-01", "kommt": False, "extras": False,
+                         "wunsch": {"id": -3, "status": "offen", "notiz": ""}},
+                        {"staffel": 3, "name": "Staffel 3", "anzahl": 6, "datum": "", "kommt": True, "extras": False, "wunsch": None}],
+           "folgen": [{"staffel": 1, "folge": 3, "name": "Teil 3", "beschreibung": "Text", "datum": "2021-01-03", "kommt": False, "wunsch": None}],
+           "gruppen": [{"id": "g1", "name": "DVD", "typ": 3, "typ_text": "DVD", "folgen": 3, "gruppen": 1}]}
+GRUPPE = {"id": "g1", "name": "DVD", "gruppen": [{"name": "Disc 1", "vorhanden": 1, "folgen": [
+    {"nr": 1, "staffel": 1, "folge": 1, "name": "Teil 1", "datum": "", "id": F1}, {"nr": 2, "staffel": 1, "folge": 3, "name": "Teil 3", "datum": "", "id": None}]}]}
 HINWEIS = [None]    # Wartungshinweis des Fake-Medienlotsen
 EMPFEHLUNG = [{"id": 9, "von": "2" * 32, "von_name": "Luke", "titel": M, "seit": "2026-12-23T10:00:00", "notiz": "Unbedingt schauen"}]
 EMPFEHLUNGEN = []
@@ -184,6 +192,10 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "6")
             self.end_headers()
             return self.wfile.write(b"WEBVTT")
+        if "/fehlend" in self.path and self.path.startswith(f"/intern/serie/{S}/"):
+            return self._json(FEHLEND)
+        if self.path.startswith(f"/intern/serie/{S}/gruppe/"):
+            return self._json(GRUPPE) if self.path.endswith("/g1") else self._json({"detail": "x"}, 404)
         self._json(katalog_antwort(self.path, KATALOG))
 
     def do_PUT(self):
@@ -195,6 +207,11 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path == "/intern/wuensche":
             Medienlotse.schreib.append((self.path, body))
             return self._json({"id": 5, "wuensche": WUENSCHE})
+        if self.path == f"/intern/serie/{S}/wunsch":
+            Medienlotse.schreib.append((self.path, body))
+            if body["staffel"] == 99:
+                return self._json({"detail": "x"}, 400)
+            return self._json({"id": -4, **{**FEHLEND, "folgen": [{**FEHLEND["folgen"][0], "wunsch": {"id": -4, "status": "offen", "notiz": ""}}]}})
         if self.path.endswith("/sehzeit") or self.path == "/intern/abspann":
             Medienlotse.schreib.append((self.path, body))
             return self._json(ZEIT)
@@ -463,6 +480,30 @@ def test_wunschliste(client):
     bild = client.get("/api/v1/wishes/image", params={"path": "/abcde.jpg", "w": 400})
     assert bild.status_code == 200 and bild.content == b"JPEG"
     assert client.get("/api/v1/wishes/image", params={"path": "/../x"}).status_code == 400
+
+
+def test_fehlende_folgen_und_reihenfolgen(client):
+    Medienlotse.schreib.clear()
+    q = {"profile_id": U}
+    s = client.get(f"/api/v1/items/{S}", params=q).json()
+    assert s["seasons"][0]["number"] == 1
+    f = client.get(f"/api/v1/series/{S}/missing", params=q).json()
+    assert [(x["season"], x["title"], x["subtitle"], x["upcoming"], x["extras"]) for x in f["seasons"]] == [
+        (0, "Extras", "2 Folgen", False, True), (2, "Staffel 2", "4 Folgen", False, False), (3, "Staffel 3", "6 Folgen · noch ohne Termin", True, False)]
+    assert f["seasons"][1]["wish"] == {"id": -3, "status": "offen", "status_text": "Wartet auf Freigabe"} and f["seasons"][0]["wish"] is None
+    assert [(x["season"], x["episode"], x["title"], x["subtitle"]) for x in f["episodes"]] == [(1, 3, "Teil 3", "S1 F3 · 3. 1. 2021")]
+    assert f["orders"] == [{"id": "g1", "title": "DVD", "subtitle": "DVD · 3 Folgen"}]
+    neu = client.post(f"/api/v1/series/{S}/missing/wish", json={**q, "season": 1, "episode": 3})
+    assert neu.status_code == 200 and neu.json()["episodes"][0]["wish"]["id"] == -4
+    assert (f"/intern/serie/{S}/wunsch", {"profil": U, "staffel": 1, "folge": 3}) in Medienlotse.schreib
+    assert client.post(f"/api/v1/series/{S}/missing/wish", json={**q, "season": 99}).status_code == 400
+    assert client.post(f"/api/v1/series/{'9' * 32}/missing/wish", json={**q, "season": 2}).status_code == 404
+    assert client.get(f"/api/v1/series/{M}/missing", params=q).json() == {"series_id": M, "seasons": [], "episodes": [], "orders": []}
+    o = client.get(f"/api/v1/series/{S}/orders/g1", params=q).json()
+    g = o["groups"][0]
+    assert o["title"] == "DVD" and g["available"] == 1 and [(x["number"], x["episode"], x["item"] is not None) for x in g["items"]] == [(1, 1, True), (2, 3, False)]
+    assert g["items"][0]["item"]["id"] == F1
+    assert client.get(f"/api/v1/series/{S}/orders/nein", params=q).status_code == 404
 
 
 def test_wunsch_jetzt_verfuegbar_wird_hervorgehoben(client, monkeypatch):

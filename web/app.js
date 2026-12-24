@@ -3,6 +3,7 @@ import { focus, focusFirst, setBack, setRoot } from "./nav.js";
 import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
 import { trailerButton } from "./trailer.js";
+import { missingSection } from "./missing.js";
 import { wishScreen } from "./wishes.js";
 import { liveScreen, livePlayer } from "./live.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
@@ -364,14 +365,17 @@ async function showDetail(id, fresh) {
   mount("detail", el);
 
   let seasonNo = 0;
+  const missing = d.type === "series" ? missingSection(d.id, play) : null;
+  const numbers = new Map(d.seasons.map((s) => [s.id, s.number]));
   const showSeason = async (season, buttons) => {
     const no = ++seasonNo;
+    missing?.setSeason(numbers.get(season));
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === season)));
     const list = await api.episodes(d.id, season);
     if (no !== seasonNo || current?.el !== el) return;
     const line = row(null, list.items.map((c) => card(c, { long: true, onclick: () => play(c.id) })), "episodes");
     eps.querySelector(".episodes")?.remove();
-    eps.append(line);
+    eps.insertBefore(line, missing?.el ?? null);
     const first = line.querySelectorAll(".card")[list.focus_index];
     if (first && list.focus_index) first.closest(".track").scrollLeft = first.offsetLeft - line.querySelector(".card").offsetLeft;
   };
@@ -381,6 +385,7 @@ async function showDetail(id, fresh) {
     eps.append(h("div", { class: "seasons", "data-nav": "x" }, buttons));
     seasonReady = showSeason(d.selected_season_id, buttons).catch((e) => toast(e.message));
   }
+  if (missing) eps.append(missing.el);
   if (d.cast.length) below.append(row("Besetzung", d.cast.map((p) => person(p, () => go(`#/person/${p.id}`)))));
   focusFirst();
   await seasonReady;

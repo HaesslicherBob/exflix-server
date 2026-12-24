@@ -259,6 +259,7 @@ class Season(BaseModel):
     id: str
     title: str
     played: bool = False
+    number: int | None = Field(None, description="Staffelnummer (0 = Extras); verbindet die Staffel mit `Missing.episodes`")
 
 
 class Version(BaseModel):
@@ -293,6 +294,74 @@ class Episodes(BaseModel):
     season_id: str
     items: list[Card]
     focus_index: int = Field(0, description="Folge, die zuerst den Fokus erhält")
+
+
+class MissingWish(BaseModel):
+    id: int = Field(description="Wunschnummer (negativ); zum Zurückziehen an DELETE `/wishes/{id}`")
+    status: Literal["verfuegbar", "offen", "erledigt", "abgelehnt"]
+    status_text: str
+
+
+class MissingEpisode(BaseModel):
+    season: int
+    episode: int
+    title: str
+    subtitle: str | None = Field(None, description='z. B. "S1 F3 · 12. 3. 2021" oder "erscheint am 12. 3. 2021"')
+    overview: str | None = None
+    date: str | None = Field(None, description="Erstausstrahlung (ISO), falls bekannt")
+    upcoming: bool = Field(False, description="Noch nicht erschienen: nicht wünschbar")
+    wish: MissingWish | None = None
+
+
+class MissingSeason(BaseModel):
+    season: int
+    title: str
+    count: int = Field(description="Folgen laut TMDB")
+    subtitle: str | None = None
+    upcoming: bool = False
+    extras: bool = Field(False, description="Staffel 0: Specials, Making-ofs und Ähnliches")
+    wish: MissingWish | None = None
+
+
+class EpisodeOrderInfo(BaseModel):
+    id: str
+    title: str = Field(description='z. B. "DVD" oder "Absolute Reihenfolge"')
+    subtitle: str = Field("", description='z. B. "Fernsehen · 24 Folgen"')
+
+
+class Missing(BaseModel):
+    """Was bei TMDB steht, aber nicht in der Bibliothek liegt (nur Anzeige und Wunsch, keine Suche bei Anbietern)."""
+    series_id: str
+    seasons: list[MissingSeason] = Field(default_factory=list, description="Ganze Staffeln, die fehlen")
+    episodes: list[MissingEpisode] = Field(default_factory=list, description="Fehlende Folgen in vorhandenen Staffeln (und Extras)")
+    orders: list[EpisodeOrderInfo] = Field(default_factory=list, description="Andere Folgenreihenfolgen (TMDB-Episodengruppen)")
+
+
+class MissingWishRequest(BaseModel):
+    profile_id: str
+    season: int = Field(ge=0)
+    episode: int | None = Field(None, ge=0, description="Leer = die ganze Staffel")
+
+
+class OrderEntry(BaseModel):
+    number: int
+    season: int
+    episode: int
+    title: str
+    item: Card | None = Field(None, description="Die Folge, wenn sie in der Bibliothek liegt; sonst fehlt sie")
+
+
+class OrderGroup(BaseModel):
+    title: str
+    available: int
+    items: list[OrderEntry]
+
+
+class EpisodeOrder(BaseModel):
+    series_id: str
+    id: str
+    title: str
+    groups: list[OrderGroup]
 
 
 class ItemList(BaseModel):

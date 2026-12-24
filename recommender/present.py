@@ -144,7 +144,7 @@ def detail(it: dict, seasons: list[dict], next_episode: dict | None) -> Detail:
     if base.type != "series":
         out.play_item_id = base.id
         return out
-    out.seasons = [Season(id=norm_id(s["Id"]), title=clean_name(s.get("Name")),
+    out.seasons = [Season(id=norm_id(s["Id"]), title=clean_name(s.get("Name")), number=s.get("IndexNumber"),
                           played=bool((s.get("UserData") or {}).get("Played"))) for s in seasons]
     if out.seasons:
         out.meta.insert(1 if out.year else 0, "1 Staffel" if len(seasons) == 1 else f"{len(seasons)} Staffeln")
