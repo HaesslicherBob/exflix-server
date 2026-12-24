@@ -871,11 +871,13 @@ class Lotse:
             if i not in serien:
                 continue
             sid, staffel = serien[i]
-            j = je_serie.setdefault(sid, {"beruehrt": 0, "gesehen": 0, "zuletzt": None, "zuletzt_gesehen": ""})
+            j = je_serie.setdefault(sid, {"beruehrt": 0, "gesehen": 0, "zuletzt": None, "zuletzt_gesehen": "", "zuletzt_offen": ""})
             if d.get("gesehen"):
                 j["gesehen"] += 1
                 j["zuletzt_gesehen"] = max(j["zuletzt_gesehen"], d.get("zuletzt") or "")
                 je_staffel[(sid, staffel)] = je_staffel.get((sid, staffel), 0) + 1
+            elif (d.get("position_ms") or 0) > 0:
+                j["zuletzt_offen"] = max(j["zuletzt_offen"], d.get("zuletzt") or "")
             if d.get("gesehen") or (d.get("position_ms") or 0) > 0:
                 j["beruehrt"] += 1
             if d.get("zuletzt"):
@@ -929,14 +931,17 @@ class Lotse:
         nd = self._daten(user_id)
         film = folder == kennung("bibliothek", "Movie")
         gibt = (lambda i: i in self._items and self._items[i]["Type"] == "Movie") if film else (lambda i: i in nd["serien"])
-        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if gibt(i) and (d.get("position_ms") or 0) > 0 and not d.get("gesehen")
+        # Je Serie zählt nur die zuletzt angespielte Folge: eine ältere, nie zu Ende gesehene Folge verdrängt nicht die danach gesehene
+        neuer = lambda i, d: film or (d["zuletzt"] or "") >= nd["je_serie"][nd["serien"][i][0]]["zuletzt_offen"] and \
+            (d["zuletzt"] or "") >= nd["je_serie"][nd["serien"][i][0]]["zuletzt_gesehen"]
+        treffer = sorted(((d["zuletzt"] or "", i) for i, d in nd["daten"].items() if gibt(i) and (d.get("position_ms") or 0) > 0 and not d.get("gesehen") and neuer(i, d)
                           and self._weiter_zeigen(nd, nd["serien"][i][0] if i in nd["serien"] else i, d["zuletzt"])), reverse=True)[:limit]
         ids = [i for _, i in treffer]
         geladen = {i: self._items[i] for i in ids} if film else self._episoden(ids)
         return self._mit(user_id, [geladen[i] for i in ids if i in geladen])
 
     def next_up_all(self, user_id: str, folder: str, limit: int = 20) -> list[dict]:
-        """Je Serie die nächste ungesehene Folge nach der zuletzt gesehenen; Serien mit laufender Folge fehlen (die steht bei „Weiterschauen“)."""
+        """Je Serie die nächste ungesehene Folge nach der zuletzt angespielten, wenn diese zu Ende gesehen ist; läuft sie noch, fehlt die Serie (die steht bei „Weiterschauen“)."""
         self.auffrischen()
         if folder != kennung("bibliothek", "Series"):
             return []
@@ -944,14 +949,16 @@ class Lotse:
         out = []
         # Nur Serien, in denen etwas gesehen wurde und nichts offen ist; die jüngsten zuerst, bis genug zusammen sind
         kandidaten = sorted(((j["zuletzt"] or "", sid) for sid, j in nd["je_serie"].items()
-                             if sid in self._items and j["beruehrt"] and j["beruehrt"] == j["gesehen"] and self._weiter_zeigen(nd, sid, j["zuletzt"])), reverse=True)
+                             if sid in self._items and j["gesehen"] and j["zuletzt_gesehen"] > j["zuletzt_offen"] and self._weiter_zeigen(nd, sid, j["zuletzt"])), reverse=True)
         for _, serie in kandidaten:
             folgen = self._serie_folgen(serie)
             beruehrt = [(nd["daten"][e["Id"]].get("zuletzt") or "", e) for e in folgen
                         if e["Id"] in nd["daten"] and (nd["daten"][e["Id"]].get("gesehen") or (nd["daten"][e["Id"]].get("position_ms") or 0) > 0)]
-            if not beruehrt or any(not nd["daten"][e["Id"]].get("gesehen") for _, e in beruehrt):
+            if not beruehrt:
                 continue
             zuletzt, letzte = max(beruehrt, key=lambda x: x[0])
+            if not nd["daten"][letzte["Id"]].get("gesehen"):
+                continue                      # die zuletzt angespielte Folge läuft noch: sie steht bei „Weiterschauen“
             nach = next((e for e in folgen if e["ParentIndexNumber"] and (e["ParentIndexNumber"], e["IndexNumber"]) > (letzte["ParentIndexNumber"], letzte["IndexNumber"])
                          and not nd["daten"].get(e["Id"], {}).get("gesehen")), None)
             if nach:
