@@ -200,6 +200,17 @@ class ContinueHidden(BaseModel):
     ok: bool = True
 
 
+class RecommendRequest(BaseModel):
+    profile_id: str
+    to_profile_id: str
+    note: str = Field("", max_length=140, description="Kurzer Text für den Empfänger, kann leer sein")
+
+
+class RecommendResult(BaseModel):
+    ok: bool = True
+    message: str = Field(description="Bestätigung, fertig formatiert")
+
+
 class Download(BaseModel):
     id: int
     item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
@@ -271,6 +282,7 @@ class Detail(Card):
     played_label: str = ""
     watchlist_label: str = Field("", description="Beschriftung des Merklisten-Knopfs; leer = Knopf ausblenden")
     continue_label: str = Field("", description="Beschriftung von „Aus Weiterschauen entfernen“; leer = Knopf ausblenden (Titel steht nicht dort oder Unterbau kennt es nicht)")
+    recommendation_label: str = Field("", description="Beschriftung von „Empfehlung ausblenden“; leer = Knopf ausblenden (niemand hat den Titel diesem Profil empfohlen)")
     play_hint: str | None = Field(None, description='z. B. "S1 F3 · Folgentitel"')
     available_at: list[str] = Field(default_factory=list, description="Gewählte Streaminganbieter, bei denen der Titel auch läuft (nur Medienlotse-Betrieb)")
     versions: list[Version] = Field(default_factory=list, description="Fassungen von play_item_id, wählbar vor dem Abspielen")

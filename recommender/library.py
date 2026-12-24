@@ -372,6 +372,15 @@ class Library:
                            total_text=f"{total:,} {one}".replace(",", "."), next_start=after if items and after < end else None,
                            message=None if total else f"Keine {title} mit diesen Filtern.")
 
+    def surprise(self, uid: str, kind: str, filters: list[str]) -> Card | None:
+        """Ein zufälliger Titel aus dem, was die Filter durchlassen. Ohne eigene Statuswahl zuerst nur Ungesehenes, dann alles."""
+        tries = [filters] if any(x.startswith("status:") for x in filters) else [[*filters, "status:unplayed"], filters]
+        for chosen in tries:
+            found = self.page(uid, kind, "random", None, None, chosen, 0, 30).items
+            if found:
+                return random.choice(found)
+        return None
+
     def _by_traits(self, uid: str, kind: str, folder: str, wanted: set[str], sources: set[str], params: dict, spec: tuple, order: str | None,
                    start: int, limit: int) -> LibraryPage:
         """4K, HDR und Quelle kennt nur der Katalog: dessen Titel mit den übrigen Filtern abfragen."""

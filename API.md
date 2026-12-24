@@ -39,15 +39,21 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | PUT `/items/{id}/watchlist` | `{"profile_id", "on"}` | `Flags` (mit `watchlist`, `watchlist_label`); nur mit Medienlotse, sonst 501. Mit dem Medienlotsen sind Favoriten und Merkliste dieselbe Liste „Meine Liste“: `favorite` und `watchlist` schalten dasselbe, `watchlist_label` bleibt leer (nur `favorite_label` zeigt den Knopf). Gesehene Titel bleiben auf der Liste |
 | GET `/watchlist` | `profile_id` | `RowList` (Filme, Serien) |
 | GET `/items/{id}/trailer` | `profile_id` | `Trailer` (YouTube-Kennung, `embed_url`, `watch_url`, optional `stream_url`); 404 ohne Trailer. `/status` meldet in `trailers`, ob das an ist (`off`, `embed`, `stream`) |
-| GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`, `archive_days` (Catchup-Tage, 0 = keiner), `now`/`next` mit `title`, `start`, `stop` in Unix-Sekunden oder `null`) und `time` (Serveruhr, Unix-Sekunden). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |
+| GET `/live` | `profile_id` | Live-TV: `categories` und `channels` (`id`, `number`, `name`, `logo`, `group`, `categories`, `archive_days` (Catchup-Tage, 0 = keiner), `favorite` (Favorit dieses Profils), `now`/`next` mit `title`, `start`, `stop` in Unix-Sekunden oder `null`) und `time` (Serveruhr, Unix-Sekunden). Nur mit Medienlotse; 403 bei Profilen mit Altersgrenze |
 | GET `/live/{id}/epg` | `profile_id`, optional `von`, `bis` (Unix-Sekunden; Standard −3 h bis +24 h) | Programm des Senders: `time` und `programmes` (`title`, `start`, `stop`, `description`, `has_image`, `catchup`). 403 bei Altersgrenze, 404 unbekannter Sender |
 | GET `/live/{id}/catchup` | `profile_id`, `start` (Beginn der Sendung, Unix-Sekunden, nur bei `catchup: true`) | Gelaufene Sendung aus dem Archiv des Anbieters als MPEG-TS, ab Sendungsbeginn (kein Spulen). Belegt wie Live-TV einen Anbieterplatz; 404 ohne Archiv, 503 ohne freien Platz |
 | GET `/live/{id}/preview` | `profile_id` | Standbild (JPEG) aus einem Strom, der ohnehin läuft, sonst das zuletzt gesicherte (Header `X-Alter` in Sekunden); 404 ohne Bild. Öffnet nie selbst eine Verbindung zum Anbieter |
 | GET `/live/{id}/programme-image` | `profile_id`, `start` | Bild einer Sendung (`has_image` im Programm) |
-| GET `/live/{id}/streams` | `profile_id` | Alternative Streams des Senders: `current` (nur solange er läuft) und `streams` (`id`, `label`, `disturbed`) |
+| GET `/live/{id}/streams` | `profile_id` | Alternative Streams des Senders: `current` (nur solange er läuft), `streams` (`id`, `label`, `disturbed`) und `status` (`null` oder `state` = start/laeuft/wechselt/wartet, `reason`, `since`, `switches`, `seconds_without_picture`, `source`, `alternatives`) für den Wartehinweis im Player |
+| PUT `/live/{id}/favorite` | `{"profile_id", "favorite"}` | Sender als Favorit des Profils merken oder entfernen |
 | POST `/live/{id}/streams` | `{"profile_id", "stream"}` | Schaltet den Strom um; gilt für alle, die den Sender gerade sehen (je Sender läuft nur ein Strom), ohne dass der Player neu startet. 409, wenn der Sender nicht läuft |
 | GET `/live/{id}/stream` | `profile_id` | Strom des Senders als MPEG-TS (läuft, bis der Client trennt; das gibt den Anbieterplatz frei) |
 | GET `/live/{id}/logo` | | Senderlogo (vom Backend geholt, weil die Seite nur eigene Bilder lädt) |
+| GET `/history` | `profile_id`, `limit` | `ItemList`: zuletzt gesehen/angespielt, jüngste zuerst, jede Serie einmal (mit der zuletzt angespielten Folge); `badge` = „Heute“, „Gestern“, „Vor 3 Tagen“ … Nur Medienlotse, sonst 501 |
+| GET `/recommendations` | `profile_id` | `ItemList`: offene Empfehlungen anderer Profile (`badge` = „Von Anna“, `subtitle` = Notiz). Dieselben stehen als Zeile `empfohlen` („Für dich empfohlen“) ganz oben auf `/home`; sie verschwinden, sobald der Titel angespielt oder ausgeblendet wurde |
+| POST `/items/{id}/recommend` | `{"profile_id", "to_profile_id", "note"}` | `RecommendResult` (`message` fertig formuliert). Nur Filme und Serien (eine Folge zählt für ihre Serie); 403, wenn eines der Profile den Titel nicht sehen darf; der Empfänger braucht keine freigeschaltete PIN |
+| DELETE `/items/{id}/recommendation` | `profile_id` | blendet die Empfehlung(en) dieses Titels für das Profil aus (Rechtsklick, langes Drücken, Entf auf der Karte) |
+| GET `/library/{kind}/surprise` | `profile_id`, `f` (mehrfach, wie bei `/library/{kind}`) | `Card`: ein zufälliger Titel nach den Filtern, zuerst nur Ungesehenes (außer `status:` ist gewählt), dann alles; 404 mit Hinweis, wenn nichts passt. Jeder Aufruf zieht neu („Nochmal“) |
 | GET `/wishes` | `profile_id` | `WishList` (eigene Wünsche mit `status`: verfuegbar, offen, erledigt, abgelehnt; `item_id` gesetzt = liegt schon in der Bibliothek) |
 | GET `/wishes/search` | `profile_id`, `q` | `WishSearch` (TMDB-Treffer; `item_id` = schon da, `wished`) |
 | POST `/wishes` | `WishRequest` | `WishList`: nur ein Wunsch, kein Download. Der Administrator entscheidet im Medienlotsen. Nur mit Medienlotse, sonst 501 |
@@ -63,6 +69,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/status` | | `Status` (`name` = Name der Oberfläche) |
 | GET `/img/{id}` | `type` = Primary, Backdrop, Logo, Thumb; `w` | Bild |
 | GET `/avatar/{id}`, `/stream/{id}`, `/trickplay/…`, `/hls/{id}/…`, `/subtitles/…` | | Medien; URLs immer aus den Antworten übernehmen |
+| GET `/subtitles/{id}/{version}/{index}.vtt?offset_ms=n` | | Untertitel; `offset_ms` verschiebt alle Zeiten (±10 min), für die Verzögerung im Player |
 
 `kind` ist `movies` oder `series`.
 
@@ -168,7 +175,7 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
 
 Das Backend entscheidet: Unter 30 Sekunden wird nichts gespeichert und eine alte Position bleibt,
 beim Stopp ab 90 % gilt der Titel als gesehen. Nach `stop` erst die Antwort abwarten, dann Startseite oder Details neu laden.
-„Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus.
+„Weiterschauen“ kommt bei jeder Anfrage frisch aus dem Medienlotsen: angefangene Titel und nächste Folgen (`badge`), zuletzt Gesehenes zuerst. `DELETE /items/{id}/continue?profile_id=…` nimmt einen Titel (bei einer Folge ihre Serie) heraus, ohne ihn als gesehen zu markieren; der Fortschritt bleibt, erneutes Abspielen holt ihn zurück (nur Medienlotse, sonst 501). `Detail.continue_label` ist leer, wenn der Knopf entfällt. Der Medienlotse blendet außerdem Einträge nach `weiter_tage` Tagen aus. `Detail.recommendation_label` ist gefüllt, solange jemand den Titel diesem Profil empfohlen hat (Knopf → `DELETE /items/{id}/recommendation`).
 
 ## Zugang (Geräte und Profile)
 

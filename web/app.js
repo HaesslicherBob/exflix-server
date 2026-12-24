@@ -5,7 +5,7 @@ import { openPlayer } from "./player.js";
 import { trailerButton } from "./trailer.js";
 import { wishScreen } from "./wishes.js";
 import { liveScreen, livePlayer } from "./live.js";
-import { backButton, button, card, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
+import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
 const KINDS = { filme: "movies", serien: "series" };
@@ -75,6 +75,7 @@ async function render() {
     if (page === "live" && id) return showLivePlayer(id);
     if (page === "live") return await showLive();
     if (page === "wuensche") return await showWishes();
+    if (page === "verlauf") return await showHistory(fresh);
     if (page === "favoriten") return await showFavorites(fresh);
     if (page === "merkliste") return await showFavorites(fresh);   // alter Name: Favoriten und Merkliste sind „Meine Liste“
     const kind = KINDS[page];
@@ -158,7 +159,7 @@ function choose(p) {
 // ---- Gemeinsames ------------------------------------------------------------
 const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
   [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
+    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 const open = (c) => go(`#/titel/${c.id}`);
@@ -222,16 +223,18 @@ async function showStart(kind, genre, fresh) {
 }
 
 // Karte aus „Weiterschauen“ nehmen (Rechtsklick, langes Drücken, Entf): kein „gesehen“, der Fortschritt bleibt.
-async function hideFromContinue(el) {
+const hideFromContinue = (el) => hideCard(el, api.hideContinue, "Aus Weiterschauen entfernt");
+const hideFromRecommended = (el) => hideCard(el, api.hideRecommendation, "Empfehlung ausgeblendet");
+async function hideCard(el, request, text) {
   const next = el.nextElementSibling || el.previousElementSibling;
   try {
-    await api.hideContinue(el.dataset.key);
+    await request(el.dataset.key);
   } catch (e) { return toast(e.message); }
   const track = el.parentElement;
   el.remove();
   if (!track.children.length) track.closest("section")?.remove();
   else if (next) focus(next, true);
-  toast("Aus Weiterschauen entfernt");
+  toast(text);
 }
 
 function chips(slot, data) {
@@ -259,7 +262,7 @@ function buildStart(slot, data) {
   const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
   const fill = (d) => {
     rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message ? [h("h2", { class: "note" }, d.message)] : []), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
-      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : null })))), h("div", { class: "end" }));
+      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })))), h("div", { class: "end" }));
   };
   setHero(data.hero);
   fill(data);
@@ -302,6 +305,18 @@ async function showWishes() {
   refocus();
 }
 
+// ---- Verlauf „Zuletzt gesehen“ ------------------------------------------------
+async function showHistory(fresh) {
+  if (current?.name !== "history") mount("loading", h("section", { class: "screen" }, waiting("")));
+  const d = await api.history();
+  if (!fresh()) return;
+  const el = h("section", { class: "screen favorites scroll" }, navBar("history"), h("div", { class: "head" }, h("h1", {}, "Zuletzt gesehen")),
+    d.message && h("p", { class: "note" }, d.message),
+    h("div", { class: "grid posters", "data-nav": "grid" }, d.items.map((c) => poster(c, () => open(c)))), h("div", { class: "end" }));
+  mount("history", el);
+  refocus();
+}
+
 // ---- Favoriten --------------------------------------------------------------
 async function showFavorites(fresh, name = "favorites", heading = "Meine Liste") {
   if (current?.name !== name) mount("loading", h("section", { class: "screen" }, waiting("")));
@@ -335,7 +350,7 @@ async function showDetail(id, fresh) {
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
     d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"),
-    d.continue_label && hideButton(d));
+    d.continue_label && hideButton(d), d.recommendation_label && hideRecommendationButton(d), d.type !== "episode" && recommendButton(d, () => el));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
     h("nav", { class: "nav", "data-nav": "x" }, backButton(back)),
@@ -436,6 +451,41 @@ function downloadButton(itemId, fresh) {
     } catch { b.hidden = true; }   // Backend ohne Downloads (501): Knopf weglassen
   };
   refresh();
+  return b;
+}
+
+// Empfehlen: anderes Profil wählen, optional ein kurzer Gruß; der Titel steht dort dann auf der Startseite.
+function recommendButton(d, host) {
+  const b = button("Empfehlen", async () => {
+    let others;
+    try { others = (await api.profiles()).filter((p) => p.id !== session.profile.id); } catch (e) { return toast(e.message); }
+    if (!others.length) return toast("Es gibt kein anderes Profil");
+    const dr = drawer(host(), "Empfehlen an …", [], b);
+    const pickNote = (p) => {
+      const note = h("input", { type: "text", maxlength: 140, placeholder: "Kurzer Gruß (optional)", "aria-label": "Kurzer Gruß", "data-autofocus": true, "data-key": "note" });
+      const send = async () => {
+        try { const r = await api.recommend(d.id, p.id, note.value); dr.close(); toast(r.message); } catch (e) { toast(e.message); }
+      };
+      note.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+      dr.show(`An ${p.name}`, [note, button("Senden", send, { icon: "send", primary: true, "data-key": "send" }), button("Anderes Profil", pickProfile, { icon: "back", "data-key": "other" })]);
+    };
+    const pickProfile = () => dr.show("Empfehlen an …", others.map((p) => button(p.name, () => pickNote(p), { icon: "user", "data-key": "to-" + p.id })));
+    pickProfile();
+  }, { icon: "send", "data-key": "recommend" });
+  return b;
+}
+
+function hideRecommendationButton(d) {
+  const b = button(d.recommendation_label, async () => {
+    try {
+      await api.hideRecommendation(d.id);
+      d.recommendation_label = "";
+      b.hidden = true;
+      toast("Empfehlung ausgeblendet");
+      const sibling = b.parentElement.querySelector("button:not([hidden])");
+      if (sibling) focus(sibling, true);
+    } catch (e) { toast(e.message); }
+  }, { icon: "close", "data-key": "hide-recommendation" });
   return b;
 }
 

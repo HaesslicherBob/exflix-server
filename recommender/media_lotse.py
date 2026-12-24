@@ -47,6 +47,17 @@ _SID = re.compile(r"[0-9a-f]{16}")
 _SEG = re.compile(r"[\w.-]{1,80}")
 
 
+_VTT_ZEIT = re.compile(r"(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})")
+
+
+def vtt_verschieben(text: str, ms: int) -> str:
+    """Verschiebt alle Zeiten einer WebVTT-Datei um `ms` (negativ = früher); nichts rutscht unter 0."""
+    def neu(m: re.Match) -> str:
+        t = max(0, ((int(m[1] or 0) * 60 + int(m[2])) * 60 + int(m[3])) * 1000 + int(m[4]) + ms)
+        return f"{t // 3_600_000:02d}:{t // 60_000 % 60:02d}:{t // 1000 % 60:02d}.{t % 1000:03d}"
+    return "\n".join(_VTT_ZEIT.sub(neu, z) if "-->" in z else z for z in text.split("\n"))
+
+
 def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
     router = APIRouter(prefix="/api/v1", tags=["Medien"])
     client = httpx.AsyncClient(base_url=lotse.base, timeout=httpx.Timeout(60, connect=10))
@@ -160,10 +171,19 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         return await durchreichen(request, f"/intern/hls/{sid}/{name}", True)
 
     @router.get("/subtitles/{id}/{version}/{index}.vtt", summary="Untertitel als WebVTT")
-    async def subtitles(request: Request, id: str, version: str, index: int) -> Response:
+    async def subtitles(request: Request, id: str, version: str, index: int, offset_ms: int = 0) -> Response:
         q = lotse.quelle(item_id(id), item_id(version))
         if not q:
             raise HTTPException(404, "Fassung nicht gefunden")
+        if offset_ms:     # Verzögerung des Geräts (Untertitel-Feinsteuerung): Zeiten im Text verschieben
+            offset_ms = max(-600_000, min(600_000, offset_ms))
+            try:
+                up = await client.get(f"/intern/untertitel/{q['Lotse']['marke']}/{index}.vtt", headers=schluessel)
+            except httpx.HTTPError:
+                raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+            if up.status_code != 200:
+                raise HTTPException(404 if up.status_code == 404 else 502, "Untertitel nicht verfügbar")
+            return Response(vtt_verschieben(up.text, offset_ms), media_type="text/vtt", headers={"cache-control": "no-store"})
         return await durchreichen(request, f"/intern/untertitel/{q['Lotse']['marke']}/{index}.vtt", True)
 
     def live_profil(profile_id: str) -> None:
@@ -172,20 +192,29 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         if not lotse.live_erlaubt(uid):
             raise HTTPException(403, "Live-TV gibt es für dieses Profil nicht")
 
-    def live_liste() -> dict:
+    def live_liste(profil: str | None = None) -> dict:
         try:
-            return lotse.live_kanaele()
+            return lotse.live_kanaele(profil)
         except Exception:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
 
     @router.get("/live", summary="Live-TV: Sender und Kategorien")
     def live(profile_id: str) -> dict:
         live_profil(profile_id)
-        d = live_liste()
+        d = live_liste(item_id(profile_id))
         # Logos kommen vom Anbieter; die Seite darf nur Bilder von sich selbst laden, also holt sie das Backend.
         return {"categories": d["categories"], "time": time.time(),
                 "channels": [{**{k: v for k, v in c.items() if k not in ("marke", "logo")}, "logo": f"/api/v1/live/{c['id']}/logo" if c["logo"] else None}
                              for c in d["channels"]]}
+
+    @router.put("/live/{kanal}/favorite", summary="Live-TV: Sender als Favorit merken oder entfernen (je Profil)")
+    def live_favorit(kanal: str, body: dict = Body(...)) -> dict:
+        live_sender(kanal, str(body.get("profile_id") or ""))
+        try:
+            lotse.live_favorit(item_id(str(body["profile_id"])), kanal, bool(body.get("favorite")))
+        except Exception:
+            raise HTTPException(502, "Medienlotse nicht erreichbar") from None
+        return {"ok": True}
 
     logos: dict[str, tuple[float, bytes, str]] = {}
 
