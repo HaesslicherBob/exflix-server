@@ -218,6 +218,27 @@ class Download(BaseModel):
     status: str = Field(description="wartet | lädt | pausiert | fehler | fertig")
     progress: float | None = Field(None, description="0–1 oder null")
     text: str = Field(description="Fertiger Text, z. B. „Lädt 42 %“")
+    provider: str | None = Field(None, description="Name des Anbieters; null, solange keiner feststeht")
+    provider_state: str | None = Field(None, description="used (Datei kommt von dort) | chosen (gewählt) | expected (voraussichtlich, noch nicht begonnen)")
+    provider_text: str | None = Field(None, description="Fertiger Text, z. B. „Anbieter: Xtream (voraussichtlich)“")
+
+
+class DownloadProvider(BaseModel):
+    id: int = Field(description="Wert für `provider` beim Start des Downloads")
+    name: str
+    version: str = Field(description="Fassung, z. B. „1080p“")
+    reachable: bool
+    count: int = Field(description="Wie viele der Stellen (Folgen) dieser Anbieter liefert")
+    first_choice: bool = Field(description="Wird ohne Wahl genommen (erste Wahl)")
+
+
+class DownloadProviders(BaseModel):
+    total: int = Field(description="Zahl der Stellen (Folgen), die geladen werden könnten")
+    providers: list[DownloadProvider] = Field(description="Erste Wahl zuerst")
+
+
+class DownloadStart(BaseModel):
+    provider: int | None = Field(None, description="Anbieter aus `/items/{id}/download/providers`; ohne Angabe gilt die erste Wahl")
 
 
 class DownloadList(BaseModel):

@@ -362,10 +362,11 @@ async function showDetail(id, fresh) {
   // Gewählte Fassung; leer = die vorgewählte, dann darf der Server bei einem Ausfall auf die nächste ausweichen.
   let chosen = remembered.get(`${location.hash}#fassung`) || null;
   const pick = () => (chosen && chosen !== d.versions.find((v) => v.selected)?.id ? chosen : null);
+  const dlHint = h("p", { class: "hint", hidden: true });   // Anbieter des Downloads, vom Download-Knopf befüllt
   const actions = h("div", { class: "buttons", "data-nav": "x" },
     d.play_item_id && button(d.play_label, () => play(d.play_item_id, false, pick()), { primary: true, icon: "play", "data-key": "play", "data-autofocus": true }),
     d.play_item_id && d.position_ms > 0 && button("Von vorn", () => play(d.play_item_id, true, pick()), { icon: "restart", "data-key": "restart" }),
-    d.play_item_id && downloadButton(d.play_item_id, fresh), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"),
+    d.play_item_id && downloadButton(d.play_item_id, fresh, () => el, dlHint), trailer, toggle(d, "favorite"), d.watchlist_label && toggle(d, "watchlist"), toggle(d, "played"),
     d.continue_label && hideButton(d), d.recommendation_label && hideRecommendationButton(d), d.type !== "episode" && recommendButton(d, () => el));
   const versions = versionPicker(d.versions, chosen, (id) => { chosen = id; remembered.set(`${location.hash}#fassung`, id); });
   const el = h("section", { class: "screen detail scroll" }, bg,
@@ -376,7 +377,7 @@ async function showDetail(id, fresh) {
       d.available_at?.length > 0 && availability(d.available_at),
       d.progress != null && h("div", { class: "wide" }, h("i", { style: { width: `${d.progress * 100}%` } })),
       (d.play_hint || d.progress_text) && h("p", { class: "muted", style: { marginTop: ".6rem" } }, [d.play_hint, d.progress_text].filter(Boolean).join(" · ")),
-      actions, versions), eps, below, h("div", { class: "end" }));
+      actions, dlHint, versions), eps, below, h("div", { class: "end" }));
   mount("detail", el);
 
   let seasonNo = 0;
@@ -449,12 +450,26 @@ function versionPicker(list, chosen, onPick) {
 
 const flagIcon = (d, flag) => ({ favorite: "heart", played: "check", watchlist: "bookmark" })[flag] + (d[flag] ? "Full" : "");
 // Download neben „Abspielen“: lädt die Datei auf den Server (Medienlotse); Status kommt fertig formuliert vom Server.
-function downloadButton(itemId, fresh) {
+// Vor dem Start zeigt eine Auswahl, welche Anbieter den Titel liefern und welcher erste Wahl ist; der Anbieter eines
+// Downloads steht danach (genutzt / gewählt / voraussichtlich) unter den Knöpfen.
+function downloadButton(itemId, fresh, host, hint) {
   let state = null, timer = null;
+  const start = async (provider) => {
+    try { await api.download(itemId, provider); await refresh(); } catch (e) { toast(e.message); }
+  };
+  const choose = async () => {
+    let list;
+    try { list = await api.downloadProviders(itemId); } catch (e) { return toast(e.message); }
+    if (!list.providers.length) return start();   // nichts zu wählen: der Server meldet selbst, warum nichts lädt
+    const dr = drawer(host(), "Herunterladen von …", [], b);
+    const entry = (p) => button(`${p.name} · ${p.version}${p.first_choice ? " (erste Wahl)" : ""}${p.reachable ? "" : " (nicht erreichbar)"}`,
+      async () => { dr.close(); await start(p.first_choice ? undefined : p.id); }, { icon: "download", "data-key": "provider-" + p.id });
+    dr.show("Herunterladen von …", list.providers.map(entry));
+  };
   const b = button("Herunterladen", async () => {
     try {
-      if (!state) await api.download(itemId);
-      else if (state.status === "fehler") await api.downloadControl(state.id, "weiter");
+      if (!state) return await choose();
+      if (state.status === "fehler") await api.downloadControl(state.id, "weiter");
       else if (state.status === "wartet" || state.status === "lädt") await api.downloadControl(state.id, "pause");
       else if (state.status === "pausiert") await api.downloadControl(state.id, "weiter");
       await refresh();
@@ -467,6 +482,7 @@ function downloadButton(itemId, fresh) {
       state = (await api.downloads()).items.find((x) => x.item_id === itemId) || null;
       relabel(b, state ? state.text : "Herunterladen", "download");
       b.disabled = state?.status === "fertig";
+      if (hint) { hint.textContent = state?.provider_text || ""; hint.hidden = !state?.provider_text; }
       if (state && ["wartet", "lädt"].includes(state.status) && fresh()) timer = setTimeout(refresh, 3000);
     } catch { b.hidden = true; }   // Backend ohne Downloads (501): Knopf weglassen
   };

@@ -123,8 +123,14 @@ class Lotse:
     def downloads(self) -> dict:
         return self._fetch("/intern/downloads")
 
-    def download_neu(self, item_id: str, sofort: bool = False) -> int:
-        return int(self._fetch("/intern/downloads", "POST", {"kennung": item_id, "sofort": sofort})["anzahl"])
+    def download_anbieter(self, item_id: str) -> dict:
+        return self._fetch(f"/intern/downloads/anbieter?kennung={urllib.parse.quote(item_id, safe='')}")
+
+    def download_neu(self, item_id: str, sofort: bool = False, anbieter: int | None = None) -> int:
+        body = {"kennung": item_id, "sofort": sofort}
+        if anbieter is not None:
+            body["anbieter"] = anbieter
+        return int(self._fetch("/intern/downloads", "POST", body)["anzahl"])
 
     def download_steuern(self, download_id: int, was: str) -> None:
         self._fetch(f"/intern/downloads/{int(download_id)}/{was}", "POST", {})
