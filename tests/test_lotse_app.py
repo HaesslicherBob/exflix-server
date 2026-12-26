@@ -157,12 +157,18 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"BILD!")
         if self.path.endswith("/stand"):
             return self._json({"stand": "s1"})
+        if self.path.startswith("/intern/downloads/anbieter"):
+            if "0" * 32 in self.path:
+                return self._json({"detail": "Unbekannte Kennung"}, 404)
+            return self._json({"gesamt": 1, "anbieter": [
+                {"quelle_id": 3, "anbieter": "Erster", "fassung": "1080p", "erreichbar": True, "stellen": 1, "groesse": 5, "standard": 1},
+                {"quelle_id": 4, "anbieter": "Zweiter", "fassung": "720p", "erreichbar": False, "stellen": 1, "groesse": 3, "standard": 0}]})
         if self.path == "/intern/downloads":
             return self._json({"bereit": True, "im_fenster": True, "aktuell": 7, "liste": [
                 {"id": 7, "kennung": M, "name": "Matrix", "staffel": None, "folge": None, "status": "lädt", "geladen": 420, "gesamt": 1000,
-                 "fehler": None, "sofort": False, "tempo": 5},
+                 "fehler": None, "sofort": False, "tempo": 5, "anbieter": "Erster", "anbieter_stand": "genutzt"},
                 {"id": 8, "kennung": F1, "name": "Teil 1", "staffel": 1, "folge": 1, "status": "wartet", "geladen": 0, "gesamt": None,
-                 "fehler": "wartet auf freie Verbindung", "sofort": False, "tempo": 0}]})
+                 "fehler": "wartet auf freie Verbindung", "sofort": False, "tempo": 0, "anbieter": "Zweiter", "anbieter_stand": "gewählt"}]})
         if self.path.startswith("/intern/person/"):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
@@ -357,8 +363,16 @@ def test_downloads(client):
     assert d["ready"] is True
     assert [(x["id"], x["item_id"], x["status"], x["progress"], x["text"]) for x in d["items"]] == [
         (7, M, "lädt", 0.42, "Lädt 42 %"), (8, F1, "wartet", None, "Wartet (wartet auf freie Verbindung)")]
+    assert [(x["provider"], x["provider_state"], x["provider_text"]) for x in d["items"]] == [
+        ("Erster", "used", "Anbieter: Erster (genutzt)"), ("Zweiter", "chosen", "Anbieter: Zweiter (gewählt)")]
+    a = client.get(f"/api/v1/items/{M}/download/providers").json()
+    assert a["total"] == 1 and [(x["id"], x["name"], x["version"], x["reachable"], x["first_choice"]) for x in a["providers"]] == [
+        (3, "Erster", "1080p", True, True), (4, "Zweiter", "720p", False, False)]
+    assert client.get("/api/v1/items/" + "0" * 32 + "/download/providers").status_code == 404
     assert client.post(f"/api/v1/items/{M}/download").json() == {"count": 1}
     assert (("/intern/downloads", {"kennung": M, "sofort": False})) in Medienlotse.schreib
+    assert client.post(f"/api/v1/items/{M}/download", json={"provider": 4}).json() == {"count": 1}
+    assert (("/intern/downloads", {"kennung": M, "sofort": False, "anbieter": 4})) in Medienlotse.schreib
     r = client.post("/api/v1/items/" + "0" * 32 + "/download")
     assert r.status_code == 400 and "Download-Ordner" in r.json()["detail"]
     assert client.post("/api/v1/downloads/7/pause").json() == {"ok": True}

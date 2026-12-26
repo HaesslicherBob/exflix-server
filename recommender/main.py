@@ -314,17 +314,35 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
             return fortschritt, f"Fehler: {d['fehler']}" if d.get("fehler") else "Fehler"
         return fortschritt, "Pausiert" if status == "pausiert" else "Wartet" + (f" ({d['fehler']})" if d.get("fehler") else "")
 
+    ANBIETER_STAND = {"genutzt": ("used", "genutzt"), "gewählt": ("chosen", "gewählt"), "voraussichtlich": ("expected", "voraussichtlich")}
+
+    def download_anbieter(d: dict) -> dict:
+        name, stand = d.get("anbieter"), ANBIETER_STAND.get(d.get("anbieter_stand"))
+        if not name or not stand:
+            return {}
+        return {"provider": name, "provider_state": stand[0], "provider_text": f"Anbieter: {name} ({stand[1]})"}
+
     @v1.get("/downloads", tags=["Downloads"])
     def downloads() -> m.DownloadList:
         roh = lotse_downloads().downloads()
         return m.DownloadList(ready=bool(roh["bereit"]), items=[
             m.Download(id=d["id"], item_id=d["kennung"], title=d["name"], status=d["status"],
-                       progress=(t := download_text(d))[0], text=t[1]) for d in roh["liste"]])
+                       progress=(t := download_text(d))[0], text=t[1], **download_anbieter(d)) for d in roh["liste"]])
+
+    @v1.get("/items/{id}/download/providers", tags=["Downloads"], summary="Anbieter vor dem Download: wer liefert den Titel, wer ist erste Wahl")
+    def download_providers(id: str) -> m.DownloadProviders:
+        try:
+            roh = lotse_downloads().download_anbieter(item_id(id))
+        except urllib.error.HTTPError as e:
+            raise HTTPException(e.code if e.code in (400, 404) else 502, "Die Anbieter konnten nicht abgefragt werden") from e
+        return m.DownloadProviders(total=roh["gesamt"], providers=[
+            m.DownloadProvider(id=a["quelle_id"], name=a["anbieter"], version=a["fassung"], reachable=a["erreichbar"],
+                               count=a["stellen"], first_choice=a["standard"] > 0) for a in roh["anbieter"]])
 
     @v1.post("/items/{id}/download", tags=["Downloads"])
-    def download_start(id: str) -> m.DownloadStarted:
+    def download_start(id: str, body: m.DownloadStart | None = None) -> m.DownloadStarted:
         try:
-            return m.DownloadStarted(count=lotse_downloads().download_neu(item_id(id)))
+            return m.DownloadStarted(count=lotse_downloads().download_neu(item_id(id), anbieter=body.provider if body else None))
         except urllib.error.HTTPError as e:
             try:
                 text = json.loads(e.read()).get("detail")
