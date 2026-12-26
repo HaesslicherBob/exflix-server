@@ -41,6 +41,9 @@ WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "ja
              "status": "offen", "notiz": "", "kennung": None}]
 
 
+ZUSTAND = [{}]
+
+
 class Medienlotse(BaseHTTPRequestHandler):
     """Kleiner Ersatz: Katalog, Profile, Nutzerdaten und Bilder."""
     schreib = []
@@ -130,6 +133,8 @@ class Medienlotse(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "4")
             self.end_headers()
             return self.wfile.write(b"JPEG")
+        if self.path.endswith("/zustand"):
+            return self._json(ZUSTAND[0])
         if self.path == "/intern/hinweis":
             return self._json({"hinweis": HINWEIS[0]})
         if self.path.endswith("/zeit"):
@@ -796,3 +801,21 @@ def test_vtt_verschieben():
     out = vtt_verschieben(vtt, 1500)
     assert "00:00:02.500 --> 00:00:04.000 line:90%" in out and "Hallo 00:00:09.000" in out and "02:00:01.400 --> 02:00:01.500" in out
     assert "00:00:00.000 --> 00:00:01.000" in vtt_verschieben(vtt, -1500), "nie unter 0"
+
+
+def test_ladehinweis_in_worten_ohne_adresse(client):
+    q = {"item_id": M, "profile_id": U}
+    ZUSTAND[0] = {"phase": "laedt", "rate_mbs": 0.8, "geladen_mb": 50, "gesamt_mb": 200, "grenze_mbs": 3.0, "hinweis": {"code": "langsam", "rate_mbs": 0.8}}
+    r = client.get("/api/v1/playback/hint", params=q).json()
+    assert r["code"] == "langsam" and r["severity"] == "warn" and r["loaded_percent"] == 25
+    assert r["text"] == "Der Anbieter lädt gerade nur mit 0,8 MB/s (gewünscht: ab 3,0 MB/s). Das dauert etwas länger."
+    ZUSTAND[0] = {"hinweis": {"code": "anbieter_aus", "art": "http", "status": 503, "gewechselt": True}}
+    r = client.get("/api/v1/playback/hint", params=q).json()
+    assert r["text"] == "Der Anbieter antwortet mit Fehler 503. Ein anderer Anbieter springt ein." and r["severity"] == "warn"
+    ZUSTAND[0] = {"hinweis": {"code": "abbruch", "art": "zeit", "prozent": 40}}
+    assert "bei 40 %" in client.get("/api/v1/playback/hint", params=q).json()["text"]
+    ZUSTAND[0] = {"phase": "laedt", "rate_mbs": 8.0}
+    r = client.get("/api/v1/playback/hint", params=q).json()
+    assert r["code"] is None and r["text"] is None and r["rate_mbs"] == 8.0
+    assert client.get("/api/v1/playback/hint", params={"item_id": "unbekannt", "profile_id": U}).status_code in (404, 400, 422)
+    ZUSTAND[0] = {}

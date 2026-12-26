@@ -73,6 +73,7 @@ export const api = {
   download: (id) => post(`/items/${id}/download`, {}),
   downloadControl: (id, action) => post(`/downloads/${id}/${action}`, {}),
   playback: (body) => post("/playback", { profile_id: session.profile.id, ...body }),
+  playbackHint: (itemId, versionId) => call(`/playback/hint?${pid()}&item_id=${encodeURIComponent(itemId)}${versionId ? "&version_id=" + encodeURIComponent(versionId) : ""}`),
   progress: (body, last) => {
     const sent = post("/progress", { profile_id: session.profile.id, ...body }, last);
     if (body.event === "stop") saved = Promise.race([sent.catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);

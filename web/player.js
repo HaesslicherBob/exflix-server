@@ -79,6 +79,8 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
   let patience = 0, tried = new Set(), versions = [], stallTimer = null, stallAt = 0, noticeTimer = null;
+  // Hinweis des Medienlotsen, solange geladen wird oder das Bild stockt („Anbieter lädt nur mit 1,0 MB/s“, Anbieterwechsel, Ausfall).
+  let hintTimer = null, hint = null, hintBusy = false;
   let target = null, seekTimer, hideTimer, reportTimer, waitTimer, loadNo = 0, recovered = false, viaServer = false;
 
   // ---- Laden ---------------------------------------------------------------
@@ -124,6 +126,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     tracksBtn.hidden = info.audio_tracks.length < 2 && !info.subtitle_tracks.length;
     for (const b of [nextBtn, versionBtn, tracksBtn]) b.disabled = b.hidden, b.style.display = b.hidden ? "none" : "";
     busy("Wird geladen …");
+    hintStart();
     attach();
     applySpeed(); applyStepLabels();
     const preset = info.subtitle_tracks.find((t) => t.selected && t.url);   // Voreinstellung des Profils
@@ -176,7 +179,35 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     load(choice);
   }
 
+  function hintStop() { clearInterval(hintTimer); hintTimer = null; hint = null; hintBusy = false; }
+  function hintStart() {
+    hintStop();
+    hintTimer = setInterval(hintPoll, 2500);
+    hintPoll();
+  }
+  async function hintPoll() {
+    if (!info || hintBusy || (started && !stallTimer)) return;   // nur beim Laden und beim Stocken fragen
+    hintBusy = true;
+    const mine = info;
+    try {
+      const r = await api.playbackHint(mine.item_id, mine.versions.find((v) => v.selected)?.id);
+      if (info === mine) { hint = r?.text ? r : null; hintPaint(); }
+    } catch { /* ein Hinweis ist nie wichtiger als die Wiedergabe */ }
+    hintBusy = false;
+  }
+  // Die Zeile hängt am Lade- oder Stockbild; ist keins zu sehen, gibt es nichts zu zeigen.
+  function hintPaint() {
+    const wait = overlay.querySelector(".wait");
+    if (!wait) return;
+    let line = wait.querySelector(".hintline");
+    if (!hint) return line?.remove();
+    if (!line) wait.append(line = h("p", { class: "muted hintline" }));
+    line.textContent = hint.text;
+    line.style.color = hint.severity === "info" ? "" : "#f5b942";
+  }
+
   function finish() {
+    hintStop();
     clearInterval(reportTimer);
     if (info) report("stop", true);
     if (hls) hls.destroy();
@@ -255,6 +286,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function stallStop() {
     clearInterval(stallTimer);
     stallTimer = null;
+    if (started) hint = null;
     if (info && !screen.querySelector("[data-modal]")) busy("");
   }
   function stallDraw() {
@@ -266,6 +298,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     overlay.replaceChildren(h("div", { class: "center wait stall", style: { height: "100%" } }, h("div", { class: "spinner" }),
       h("p", {}, "Das Bild stockt. Gleich geht's weiter …"), bar(Math.min(1, ahead() / BUFFER_GOAL)),
       h("p", { class: "muted" }, `Puffer ${Math.min(Math.round(ahead()), BUFFER_GOAL)} von ${BUFFER_GOAL} s`),
+      hint ? h("p", { class: "muted hintline", style: hint.severity === "info" ? {} : { color: "#f5b942" } }, hint.text) : "",
       alt ? h("div", { class: "buttons", "data-nav": "x" }, button(`Andere Quelle versuchen: ${alt.label}`, () => {
         tried.add(alt.id);
         stallStop();
@@ -280,6 +313,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   function fail(text) {
     fails = 0;
+    if (hint?.text) text = `${text} ${hint.text}`;    // der letzte Hinweis des Medienlotsen erklärt oft, warum
     finish();
     overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Das hat nicht geklappt"),
       h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, text),

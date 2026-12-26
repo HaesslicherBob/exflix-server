@@ -1052,6 +1052,13 @@ class Lotse:
         self._hls[sitzung] = r["sitzung"]
         return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
 
+    def zustand(self, item_id: str, version: str | None = None) -> dict:
+        """Was beim Laden der Fassung gerade los ist (Tempo, Anbieterwechsel, Ausfall) laut Medienlotse."""
+        q = self.quelle(item_id, version)
+        if not q:
+            return {}
+        return self._fetch(f"/intern/wiedergabe/{q['Lotse']['marke']}/zustand")
+
     def schaut(self, user_id: str, item_id: str, event: str, position_ms: int | None, duration_ms: int | None) -> dict | None:
         """Meldet dem Medienlotsen, wer was schaut („Wer schaut gerade?“). Antwort: der Wartungshinweis, falls einer läuft."""
         r = self._fetch("/intern/schaut", "POST", {"profil": user_id, "titel": item_id, "ereignis": event,
