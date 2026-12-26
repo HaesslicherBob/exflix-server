@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 from . import config
 from .backend import BackendError, norm_id
-from .models import (Intro, Outro, Playback, Trickplay, PlaybackRequest, ProgressRequest, ProgressResult,
+from .models import (Intro, Outro, PlayHint, Playback, Trickplay, PlaybackRequest, ProgressRequest, ProgressResult,
                      SubtitleTrack, Track, Version)
 from .present import (TICKS_PER_MS, card, distinct_sources, is_local_file, source_names, streams_of, to_ms,
                       version_details, version_labels)
@@ -337,3 +337,55 @@ def _save_position(jf: Lotse, req: ProgressRequest, uid: str, iid: str) -> Progr
         return ProgressResult(saved=True, played=True)
     jf.save_user_data(uid, iid, {"PlaybackPositionTicks": req.position_ms * TICKS_PER_MS, "LastPlayedDate": now})
     return ProgressResult(saved=True)
+
+
+def _mbs(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",") + " MB/s"
+
+
+def _fehler_text(h: dict) -> str:
+    """Die Fehlerart aus dem Medienlotsen in Worte (ohne Adresse, ohne Zugangsdaten)."""
+    if h.get("art") == "http":
+        s = h.get("status")
+        return f"antwortet mit Fehler {s}" if isinstance(s, int) else "antwortet mit einem Fehler"
+    if h.get("art") == "zeit":
+        return "antwortet nicht rechtzeitig"
+    return "ist nicht erreichbar"
+
+
+def play_hint(raw: dict | None) -> PlayHint:
+    """Macht aus dem Zustand des Medienlotsen einen verständlichen Hinweis für Ladebildschirm und Fehlermeldung.
+
+    Nur Art und Zahlen kommen vom Medienlotsen; Namen, Adressen und Zugangsdaten gibt es hier nicht."""
+    raw = raw or {}
+    rate = raw.get("rate_mbs")
+    done = None
+    if raw.get("gesamt_mb") and raw.get("geladen_mb") is not None:
+        done = max(0, min(100, int(100 * raw["geladen_mb"] / raw["gesamt_mb"])))
+    h = raw.get("hinweis") or {}
+    code = h.get("code")
+    if code == "langsam":
+        r, grenze = h.get("rate_mbs"), raw.get("grenze_mbs")
+        text = f"Der Anbieter lädt gerade nur mit {_mbs(r)}" + (f" (gewünscht: ab {_mbs(grenze)})" if grenze else "") + ". Das dauert etwas länger."
+        sev = "warn"
+    elif code == "wechsel":
+        text = (f"Der Anbieter war zu langsam ({_mbs(h['rate_mbs'])}). Es wird ein anderer Anbieter genutzt."
+                if h.get("rate_mbs") is not None else "Der Anbieter war zu langsam. Es wird ein anderer Anbieter genutzt.")
+        sev = "warn"
+    elif code == "anbieter_aus":
+        text = f"Der Anbieter {_fehler_text(h)}. " + ("Ein anderer Anbieter springt ein." if h.get("gewechselt") else "Es wird weiter versucht.")
+        sev = "warn" if h.get("gewechselt") else "error"
+    elif code == "ersatz":
+        text = "Die gewählte Fassung ist gerade nicht verfügbar. Eine andere Fassung springt ein."
+        sev = "info"
+    elif code == "abbruch":
+        p = h.get("prozent")
+        text = f"Das Laden wurde unterbrochen{f' (bei {p} %)' if p is not None else ''}: Der Anbieter {_fehler_text(h)}. Die Wiedergabe versucht es erneut."
+        sev = "error"
+    elif code == "belegt":
+        text, sev = "Der Anbieter erlaubt gerade keine weitere Verbindung. Bitte einen Moment warten.", "error"
+    elif code == "keine_quelle":
+        text, sev = "Zurzeit ist keine Quelle erreichbar.", "error"
+    else:
+        return PlayHint(rate_mbs=rate, loaded_percent=done)
+    return PlayHint(code=code, severity=sev, text=text, rate_mbs=rate if rate is not None else h.get("rate_mbs"), loaded_percent=done)

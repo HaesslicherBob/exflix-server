@@ -24,7 +24,7 @@ from .catalog import Catalog
 from .library import BadFilter, Library, distinct
 from .lotse import NichtUmgesetzt
 from .media_lotse import build_router as build_lotse_router
-from .playback import Availability, Unavailable, default_version, describe_versions, open_playback, save_progress
+from .playback import Availability, Unavailable, default_version, play_hint, describe_versions, open_playback, save_progress
 from .present import ago_text, card, detail, distinct_sources, flags, person_detail, profile
 from .recommender import Recommender
 from .service import Service
@@ -455,6 +455,20 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         if body.version_id:
             item_id(body.version_id)
         return open_playback(jf, body, availability)
+
+    @v1.get("/playback/hint", tags=["Wiedergabe"],
+            summary="Warum lädt es gerade langsam oder stockt? Verständlicher Hinweis zum Anzeigen im Ladebildschirm und bei Fehlern (alle 2 bis 3 Sekunden fragen, solange geladen wird)")
+    def playback_hint(raw_id: str = Query(alias="item_id"), profile_id: str = Query(), version_id: str | None = None) -> m.PlayHint:
+        iid, uid = item_id(raw_id), user_id(profile_id)
+        zustand = getattr(jf, "zustand", None)
+        if not zustand:
+            return m.PlayHint()
+        jf.item(uid, iid)  # 404, wenn das Profil den Titel nicht sehen darf
+        try:
+            return play_hint(zustand(iid, version_id))
+        except Exception as e:  # noqa: BLE001 - ein Hinweis ist nie wichtiger als die Wiedergabe
+            log.warning("Ladezustand nicht abgefragt: %s", e)
+            return m.PlayHint()
 
     @v1.post("/progress", tags=["Wiedergabe"])
     def progress(body: m.ProgressRequest) -> m.ProgressResult:

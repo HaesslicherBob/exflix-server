@@ -454,6 +454,14 @@ class Notice(BaseModel):
     in_s: int = Field(description="Sekunden bis zur Wartung; 0 = sie läuft schon, die Wiedergabe kann stocken und geht gleich weiter")
 
 
+class PlayHint(BaseModel):
+    code: str | None = Field(None, description="langsam | wechsel | anbieter_aus | ersatz | abbruch | belegt | keine_quelle; leer = alles in Ordnung")
+    severity: Literal["info", "warn", "error"] = "info"
+    text: str | None = Field(None, description="Fertiger deutscher Hinweistext für die Anzeige (ohne Adressen und Zugangsdaten); leer = nichts anzeigen")
+    rate_mbs: float | None = Field(None, description="Aktuelle Ladegeschwindigkeit des Anbieters in MB/s, falls gemessen")
+    loaded_percent: int | None = Field(None, description="Wie viel der Datei schon im Puffer des Medienlotsen liegt")
+
+
 class ProgressResult(BaseModel):
     saved: bool
     played: bool = False
