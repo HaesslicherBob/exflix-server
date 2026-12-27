@@ -227,7 +227,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   // ---- Fortschritt ---------------------------------------------------------
   const position = () => (started ? video.currentTime * 1000 : resumeAt);
-  const duration = () => info?.duration_ms || (isFinite(video.duration) ? video.duration * 1000 : 0);
+  // Direkt gespielt gilt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) kann bei einzelnen Folgen falsch sein.
+  const duration = () => {
+    const real = isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : 0;
+    return (info?.mode === "direct" && real) || info?.duration_ms || real;
+  };
 
   // „Nächste Folge“ per Knopf oder Taste (nicht die Automatik): Der Medienlotse lernt daraus, wann der Abspann beginnt.
   let nextPressed = false;
