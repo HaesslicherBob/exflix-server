@@ -48,14 +48,15 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const nextOverlay = button("Nächste Folge", () => info?.next && goNext(), { icon: "next", primary: true, "data-skip": true });
   const notice = h("div", { class: "notice", role: "status", hidden: true });   // Wartungshinweis des Administrators
   nextOverlay.hidden = true;
+  // Muss vor dem Aufbau von `screen` stehen, sonst „Cannot access 'castStyle' before initialization“ (TDZ).
+  const cfg = loadSettings();
+  const castStyle = h("style");
   const screen = h("section", { class: "screen player show" }, castStyle, video, overlay, notice, skipBtn, nextOverlay,
     h("div", { class: "osd" }, h("header", {}, h("div", { class: "buttons", "data-nav": "x" }, backButton(leave)), heading, sub),
       h("footer", {}, h("div", { "data-nav": "x", class: "seekwrap" }, thumb, seek), h("div", { class: "time" }, now, total),
         h("div", { class: "buttons", "data-nav": "x" }, play, backStep,
           fwdStep, nextBtn, h("span", { class: "gap" }), tracksBtn, settingsBtn, versionBtn, fullscreen.button()))));
 
-  const cfg = loadSettings();
-  const castStyle = h("style");
   const stepMs = () => (cfg.step ? cfg.step * 1000 : info?.seek_step_ms ?? 10_000);
   function applyLook() {
     const bg = cfg.bg / 100;
