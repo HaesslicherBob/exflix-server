@@ -481,6 +481,7 @@ class PlayHint(BaseModel):
     text: str | None = Field(None, description="Fertiger deutscher Hinweistext für die Anzeige (ohne Adressen und Zugangsdaten); leer = nichts anzeigen")
     rate_mbs: float | None = Field(None, description="Aktuelle Ladegeschwindigkeit des Anbieters in MB/s, falls gemessen")
     loaded_percent: int | None = Field(None, description="Wie viel der Datei schon im Puffer des Medienlotsen liegt")
+    buffered: list[list[float]] = Field(default_factory=list, description="Geladene Teile des Puffers als [von, bis], Anteil 0..1 der Datei (Position ≈ Zeit), für die Fortschrittsleiste; leer = unbekannt")
 
 
 class ProgressResult(BaseModel):
