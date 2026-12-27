@@ -353,6 +353,20 @@ def _fehler_text(h: dict) -> str:
     return "ist nicht erreichbar"
 
 
+def _abschnitte(x) -> list[list[float]]:
+    """Geladene Teile [von, bis] (Anteil 0..1) aus dem Medienlotsen; Unbrauchbares wird weggelassen."""
+    out: list[list[float]] = []
+    for a in x if isinstance(x, list) else []:
+        try:
+            v, b = float(a[0]), float(a[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        v, b = max(0.0, v), min(1.0, b)
+        if b > v:
+            out.append([round(v, 4), round(b, 4)])
+    return out[:200]
+
+
 def play_hint(raw: dict | None) -> PlayHint:
     """Macht aus dem Zustand des Medienlotsen einen verständlichen Hinweis für Ladebildschirm und Fehlermeldung.
 
@@ -364,6 +378,7 @@ def play_hint(raw: dict | None) -> PlayHint:
         done = max(0, min(100, int(100 * raw["geladen_mb"] / raw["gesamt_mb"])))
     h = raw.get("hinweis") or {}
     code = h.get("code")
+    teile = _abschnitte(raw.get("abschnitte"))
     if code == "langsam":
         r, grenze = h.get("rate_mbs"), raw.get("grenze_mbs")
         text = f"Der Anbieter lädt gerade nur mit {_mbs(r)}" + (f" (gewünscht: ab {_mbs(grenze)})" if grenze else "") + ". Das dauert etwas länger."
@@ -387,5 +402,5 @@ def play_hint(raw: dict | None) -> PlayHint:
     elif code == "keine_quelle":
         text, sev = "Zurzeit ist keine Quelle erreichbar.", "error"
     else:
-        return PlayHint(rate_mbs=rate, loaded_percent=done)
-    return PlayHint(code=code, severity=sev, text=text, rate_mbs=rate if rate is not None else h.get("rate_mbs"), loaded_percent=done)
+        return PlayHint(rate_mbs=rate, loaded_percent=done, buffered=teile)
+    return PlayHint(code=code, severity=sev, text=text, rate_mbs=rate if rate is not None else h.get("rate_mbs"), loaded_percent=done, buffered=teile)

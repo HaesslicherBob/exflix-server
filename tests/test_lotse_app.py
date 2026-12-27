@@ -833,3 +833,12 @@ def test_ladehinweis_in_worten_ohne_adresse(client):
     assert r["code"] is None and r["text"] is None and r["rate_mbs"] == 8.0
     assert client.get("/api/v1/playback/hint", params={"item_id": "unbekannt", "profile_id": U}).status_code in (404, 400, 422)
     ZUSTAND[0] = {}
+
+
+def test_ladehinweis_reicht_pufferabschnitte_durch(client):
+    q = {"item_id": M, "profile_id": U}
+    ZUSTAND[0] = {"phase": "laedt", "abschnitte": [[0, 0.4], [0.7, 0.75], [0.9, 0.9], ["x"], [0.95, 1.4]]}
+    r = client.get("/api/v1/playback/hint", params=q).json()
+    assert r["buffered"] == [[0.0, 0.4], [0.7, 0.75], [0.95, 1.0]]
+    ZUSTAND[0] = {}
+    assert client.get("/api/v1/playback/hint", params=q).json()["buffered"] == []

@@ -29,10 +29,10 @@ const seconds = (ms) => `${ms > 0 ? "+" : ""}${(ms / 1000).toLocaleString("de-DE
 export function openPlayer(itemId, { restart, version, leave, replace }) {
   const video = h("video", { playsinline: true });
   const heading = h("h1"), sub = h("p", { class: "muted" });
-  const fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
+  const buf = h("div", { class: "buf" }), fill = h("i"), knob = h("b"), now = h("span"), total = h("span");
   const thumbImg = h("img", { alt: "" }), thumbTime = h("span");
   const thumb = h("div", { class: "thumb", hidden: true }, thumbImg, thumbTime);
-  const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, fill, knob));
+  const seek = h("button", { type: "button", class: "seek", "aria-label": "Position" }, h("span", {}, buf, fill, knob));
   const play = button("Pause", () => toggle(), { icon: "pause", bare: true, "data-autofocus": true });
   const nextBtn = button("Nächste Folge", () => info.next && goNext(), { icon: "next", bare: true });
   const tracksBtn = button("Ton und Untertitel", () => openMenu("tracks"), { icon: "tracks", bare: true });
@@ -180,6 +180,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     load(choice);
   }
 
+  let hintTick = 0;
+  // Pufferstand: geladene Teile des Medienlotsen-Puffers als helle Streifen hinter dem Fortschritt (Anteil der Datei ≈ Zeit).
+  function bufPaint(parts) {
+    buf.replaceChildren(...(Array.isArray(parts) ? parts : []).map(([a, b]) => h("i", { style: `left:${(a * 100).toFixed(2)}%;width:${((b - a) * 100).toFixed(2)}%` })));
+  }
   function hintStop() { clearInterval(hintTimer); hintTimer = null; hint = null; hintBusy = false; }
   function hintStart() {
     hintStop();
@@ -187,12 +192,14 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     hintPoll();
   }
   async function hintPoll() {
-    if (!info || hintBusy || (started && !stallTimer)) return;   // nur beim Laden und beim Stocken fragen
+    if (!info || hintBusy) return;
+    // Beim Laden und Stocken alle 2,5 s, sonst nur alle 10 s (nur für den Pufferstand in der Leiste).
+    if (started && !stallTimer && (hintTick = (hintTick + 1) % 4) !== 0) return;
     hintBusy = true;
     const mine = info;
     try {
       const r = await api.playbackHint(mine.item_id, mine.versions.find((v) => v.selected)?.id);
-      if (info === mine) { hint = r?.text ? r : null; hintPaint(); }
+      if (info === mine) { hint = r?.text ? r : null; hintPaint(); bufPaint(r?.buffered); }
     } catch { /* ein Hinweis ist nie wichtiger als die Wiedergabe */ }
     hintBusy = false;
   }

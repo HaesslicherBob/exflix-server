@@ -194,7 +194,9 @@ h2.note { font-size: 1.7rem; }
 .thumb span { display: block; padding: .15rem 0; font-size: .85rem; background: rgba(0, 0, 0, .75); }
 .seek { display: block; width: 100%; height: 2.4rem; padding: 1rem 0; }
 .seek span { display: block; position: relative; height: .5rem; border-radius: .3rem; background: rgba(255, 255, 255, .3); }
-.seek i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
+.seek .buf { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.seek .buf i { position: absolute; top: 0; height: 100%; background: rgba(255, 255, 255, .55); }
+.seek span > i { position: relative; display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
 .seek b { position: absolute; top: 50%; width: 1.3rem; height: 1.3rem; margin: -.65rem 0 0 -.65rem; border-radius: 50%; background: var(--accent); }
 .seek:focus-visible b { background: var(--focus); box-shadow: 0 0 0 .35rem var(--accent); }
 .player footer .buttons { margin-top: .6rem; align-items: center; }
