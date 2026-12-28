@@ -248,13 +248,12 @@ def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | 
 
     streams = src.get("MediaStreams") or []
     audio = req.audio_index if req.audio_index is not None else src.get("DefaultAudioStreamIndex")
-    unread = direct is not None and not streams
     nxt = jf.episode_after(uid, item) if item.get("Type") == "Episode" else None
     extras = _extras(jf, item)
     return Playback(
         item_id=iid, session_id=f"{device}.{data.get('PlaySessionId') or ''}",
         title=info.title, subtitle=info.subtitle, mode=mode, url=url, start_ms=start_ms,
-        duration_ms=to_ms(src.get("RunTimeTicks")) or (None if unread else info.runtime_ms),
+        duration_ms=to_ms(src.get("RunTimeTicks")) or info.runtime_ms,   # auch ungelesen: sonst zählt im Browser die bisher gepufferte Länge (MKV ohne Dauer im Kopf)
         duration_estimated=not to_ms(src.get("RunTimeTicks")),
         versions=describe_versions(versions or [src], offline, sid),
         audio_tracks=[Track(index=s["Index"], label=s.get("DisplayTitle") or "Tonspur",
