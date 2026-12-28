@@ -448,6 +448,7 @@ class Playback(BaseModel):
     url: str
     start_ms: int
     duration_ms: int | None = None
+    duration_estimated: bool = Field(False, description="true: duration_ms ist nur die TMDB-Laufzeit in ganzen Minuten, nicht die gemessene Länge; „Nächste Folge“ nur anbieten, wenn der Player die echte Dauer kennt")
     versions: list[Version]
     audio_tracks: list[Track]
     subtitle_tracks: list[SubtitleTrack]

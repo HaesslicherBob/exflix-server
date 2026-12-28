@@ -318,6 +318,7 @@ def test_direkte_wiedergabe_und_range(client):
     assert r.status_code == 200, r.text
     p = r.json()
     assert (p["mode"], p["url"].split("?")[0]) == ("direct", f"/api/v1/stream/{F1}")
+    assert isinstance(p["duration_estimated"], bool), "Laufzeit-Herkunft wird gemeldet (gemessen oder nur TMDB-Minuten)"
     v = client.get(p["url"], headers={"Range": "bytes=0-3"})
     assert v.status_code == 206 and v.content == b"MKV!" and v.headers["content-range"] == "bytes 0-3/100"
     assert BILDER[-1] == ("p", None, "bytes=0-3"), "Range geht durch, der Schlüssel nicht"
