@@ -229,9 +229,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const position = () => (started ? video.currentTime * 1000 : resumeAt);
   // Direkt gespielt gilt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) kann bei einzelnen Folgen falsch sein.
   const streamLength = () => (isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : 0);
-  const duration = () => ((info?.mode === "direct" || info?.duration_estimated) && streamLength()) || info?.duration_ms || streamLength();
+  // Die Länge des Streams zählt nur, wenn sie zur Angabe des Medienlotsen passt (±10 %): Bei laufender Umwandlung/Pufferung ist video.duration nur der bisher gelesene Teil.
+  const plausible = (s) => !!s && (!info?.duration_ms || Math.abs(s - info.duration_ms) <= info.duration_ms * 0.1);
+  const duration = () => (plausible(streamLength()) && streamLength()) || info?.duration_ms || streamLength();
   // „Nächste Folge“ nur, wenn die Länge stimmt: gemessen (Medienlotse) oder vom Stream selbst. Eine bloße TMDB-Laufzeit (ganze Minuten) reicht nicht.
-  const durationExact = () => !!streamLength() && (info?.mode === "direct" || !!info?.duration_estimated) || (!!info?.duration_ms && !info?.duration_estimated);
+  const durationExact = () => (!!info?.duration_ms && !info?.duration_estimated) || (plausible(streamLength()) && (info?.mode === "direct" || !!info?.duration_estimated));
 
   // „Nächste Folge“ per Knopf oder Taste (nicht die Automatik): Der Medienlotse lernt daraus, wann der Abspann beginnt.
   let nextPressed = false;
