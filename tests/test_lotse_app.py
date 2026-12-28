@@ -14,7 +14,7 @@ from recommender.main import create_app
 from recommender.media_lotse import build_router
 from recommender.tmdb import Tmdb
 from tests.lotse_fake import katalog_antwort
-from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1
+from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1, F2
 
 U = "0f" * 16
 PIN_PROFIL = "2" * 32
@@ -295,6 +295,12 @@ def test_profile_detail_suche_und_liste(client):
     assert [x["title"] for x in s["seasons"]] == ["Staffel 1"] and s["play_item_id"] == F1
     eps = client.get(f"/api/v1/series/{S}/episodes", params={"profile_id": U, "season_id": s["seasons"][0]["id"]}).json()
     assert [e["title"] for e in eps["items"]] == ["1. Teil 1", "2. Folge 2"]
+    # „Weiterschauen“ öffnet die Serie mit der gewählten Folge vorgewählt
+    w = client.get(f"/api/v1/items/{S}", params={"profile_id": U, "episode_id": F2}).json()
+    assert w["type"] == "series" and w["play_item_id"] == F2 and [x["title"] for x in w["seasons"]] == ["Staffel 1"]
+    eps2 = client.get(f"/api/v1/series/{S}/episodes", params={"profile_id": U, "season_id": s["seasons"][0]["id"], "episode_id": F2}).json()
+    assert eps2["focus_index"] == 1
+    assert client.get(f"/api/v1/items/{S}", params={"profile_id": U, "episode_id": M}).json()["play_item_id"] == F1   # fremde Id: ignoriert
     assert [c["title"] for c in client.get("/api/v1/search", params={"q": "mat", "profile_id": U}).json()["items"]] == ["Matrix"]
     seite = client.get("/api/v1/library/movies", params={"profile_id": U, "sort": "name"}).json()
     assert [c["title"] for c in seite["items"]] == ["Alter Film", "Matrix"] and seite["total"] == 2

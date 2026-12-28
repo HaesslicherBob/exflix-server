@@ -266,12 +266,20 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         return home_of(user_id(profile_id))[0]
 
     @v1.get("/items/{id}", tags=["Titel"])
-    def item(id: str, profile_id: str) -> m.Detail:
+    def item(id: str, profile_id: str, episode_id: str | None = None) -> m.Detail:
         iid, uid = item_id(id), user_id(profile_id)
         data = jf.item(uid, iid)
         if data.get("Type") != "Series":
             return with_continue(with_versions(detail(data, [], None), data), data, uid)
-        out = with_continue(detail(data, jf.seasons(uid, iid), jf.next_up(uid, iid)), data, uid)
+        chosen = None
+        if episode_id:   # „Weiterschauen“: Serie wie gewohnt, aber mit dieser Folge (samt Position) vorgewählt
+            try:
+                ep = jf.item(uid, item_id(episode_id))
+                if ep.get("Type") == "Episode" and norm_id(ep.get("SeriesId") or "") == norm_id(iid):
+                    chosen = ep
+            except BackendError:
+                pass
+        out = with_continue(detail(data, jf.seasons(uid, iid), chosen or jf.next_up(uid, iid)), data, uid)
         if out.play_item_id:
             try:
                 return with_versions(out, jf.item(uid, out.play_item_id))
@@ -363,9 +371,12 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         return m.ItemList(items=items)
 
     @v1.get("/series/{id}/episodes", tags=["Titel"])
-    def episodes(id: str, season_id: str, profile_id: str) -> m.Episodes:
+    def episodes(id: str, season_id: str, profile_id: str, episode_id: str | None = None) -> m.Episodes:
         sid, season, uid = item_id(id), item_id(season_id), user_id(profile_id)
         items = [card(e, in_season=True) for e in jf.episodes(uid, sid, seasonId=season)]
+        focus = next((n for n, c in enumerate(items) if episode_id and c.id == norm_id(episode_id)), None)
+        if focus is not None:
+            return m.Episodes(series_id=sid, season_id=season, items=items, focus_index=focus)
         focus = next((n for n, c in enumerate(items) if c.progress is not None), None)
         if focus is None:
             focus = next((n for n, c in enumerate(items) if not c.played), 0)

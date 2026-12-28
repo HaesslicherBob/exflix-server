@@ -178,7 +178,8 @@ const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span",
     ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
     { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
   button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
-const open = (c) => go(`#/titel/${c.id}`);
+// Folgen (z. B. „Weiterschauen“) öffnen ihre Serie mit dieser Folge vorgewählt, samt Wiedergabeposition.
+const open = (c) => go(c.type === "episode" && c.series_id ? `#/titel/${c.series_id}?episode=${c.id}` : `#/titel/${c.id}`);
 const play = (id, restart, version) => {
   const q = new URLSearchParams([...(restart ? [["neu", "1"]] : []), ...(version ? [["fassung", version]] : [])]).toString();
   go(`#/spielen/${id}${q ? "?" + q : ""}`);
@@ -355,7 +356,8 @@ function availability(names) {
 // ---- Detail -----------------------------------------------------------------
 async function showDetail(id, fresh) {
   if (current?.name !== "detail") mount("loading", h("section", { class: "screen" }, waiting("")));
-  const [d, trailer] = await Promise.all([api.item(id), trailerButton(id)]);
+  const episode = new URLSearchParams(location.hash.split("?")[1] || "").get("episode");
+  const [d, trailer] = await Promise.all([api.item(id, episode), trailerButton(id)]);
   if (!fresh()) return;
   const bg = backdrop(), below = h("div"), eps = h("div");
   bg.show(d.images.backdrop);
@@ -387,7 +389,7 @@ async function showDetail(id, fresh) {
     const no = ++seasonNo;
     missing?.setSeason(numbers.get(season));
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === season)));
-    const list = await api.episodes(d.id, season);
+    const list = await api.episodes(d.id, season, episode);
     if (no !== seasonNo || current?.el !== el) return;
     const line = row(null, list.items.map((c) => card(c, { long: true, onclick: () => play(c.id) })), "episodes");
     eps.querySelector(".episodes")?.remove();
