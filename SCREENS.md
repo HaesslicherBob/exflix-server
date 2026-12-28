@@ -80,7 +80,7 @@ Links/Rechts bewegen im Feld den Cursor. Eingabe und Treffer bleiben erhalten, w
 
 - OK auf einem Genre lädt dieselbe Seite mit `genre`. Die alte bleibt abgedunkelt stehen, der Fokus danach auf dem Genre.
 - `all_label` übernimmt das gewählte Genre als Filter in die Gesamtansicht.
-- „Weiterschauen“ steht oben: angefangene Titel und nächste Folgen (Marke „Nächste Folge“), zuletzt Gesehenes zuerst, je Serie ein Eintrag. Eine Karte lässt sich mit langem Drücken (Rechtsklick, Entf) oder über „Aus Weiterschauen entfernen“ in den Details ausblenden.
+- „Weiterschauen“ steht oben: angefangene Titel und nächste Folgen (Marke „Nächste Folge“), zuletzt Gesehenes zuerst, je Serie ein Eintrag. Eine Folgenkarte öffnet die Serie wie gewohnt (Staffeln, Folgenliste), mit dieser Folge samt Wiedergabeposition vorgewählt; so lässt sich direkt zu anderen Folgen wechseln. Eine Karte lässt sich mit langem Drücken (Rechtsklick, Entf) oder über „Aus Weiterschauen entfernen“ in den Details ausblenden.
 
 ## 7. Gesamtansicht
 

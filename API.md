@@ -25,9 +25,9 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | GET `/profiles` | | `Profile[]` (`pin` = geschützt) |
 | POST `/profiles/{id}/pin` | `{"pin"}` | `PinResult` (`ok`, `wait_s`, `message`): prüft die PIN beim Wechsel in ein Profil; nach 5 Fehlversuchen sperrt der Medienlotse 30 s, dann doppelt so lang. Kein Login: die PIN schützt nur den Wechsel |
 | GET `/home` | `profile_id` | `Home` |
-| GET `/items/{id}` | `profile_id` | `Detail` |
+| GET `/items/{id}` | `profile_id`, `episode_id` (nur bei Serien, optional) | `Detail`; mit `episode_id` ist diese Folge samt Position vorgewählt (`play_item_id`, `selected_season_id`), sonst die nächste |
 | GET `/items/{id}/similar` | `profile_id` | `ItemList` |
-| GET `/series/{id}/episodes` | `season_id`, `profile_id` | `Episodes` |
+| GET `/series/{id}/episodes` | `season_id`, `profile_id`, `episode_id` (optional: erhält den Fokus) | `Episodes` |
 | GET `/series/{id}/missing` | `profile_id` | `Missing`: Staffeln und Folgen, die bei TMDB stehen, aber nicht in der Bibliothek liegen (`seasons`, `episodes`, mit `upcoming` und dem eigenen `wish`), dazu `orders` (andere Folgenreihenfolgen). `Season.number` verbindet eine Staffel mit `episodes[].season`. Nur mit Medienlotse, sonst leer |
 | POST `/series/{id}/missing/wish` | `MissingWishRequest` (`season`, `episode` leer = ganze Staffel) | `Missing`: nur ein Wunsch, kein Download und keine Suche bei Anbietern. Nummer des Wunsches negativ; zurückziehen mit DELETE `/wishes/{id}`. Der Wunsch steht auch in `/wishes` (`item_id` = die Serie) |
 | GET `/series/{id}/orders/{order_id}` | `profile_id` | `EpisodeOrder`: andere Reihenfolge (z. B. DVD) mit den vorhandenen Folgen als `item`, fehlende ohne |
@@ -103,7 +103,8 @@ Ein gewählter Wert wird als `f=<filter.id>:<option.id>` angehängt, z. B. `f=ge
     val subtitle: String? = null, val overview: String? = null, val year: Int? = null,
     val meta: List<String> = emptyList(), val genres: List<String> = emptyList(), val images: Images = Images(),
     val runtime_ms: Long? = null, val position_ms: Long = 0, val progress: Float? = null,
-    val progress_text: String? = null, val played: Boolean = false, val favorite: Boolean = false, val badge: String? = null, val play_label: String = "Abspielen")
+    val progress_text: String? = null, val played: Boolean = false, val favorite: Boolean = false, val badge: String? = null, val play_label: String = "Abspielen",
+    val series_id: String? = null /* nur Folgen: Serie, die „Weiterschauen“ öffnet */)
 
 @Serializable data class Row(val id: String, val title: String, val items: List<Card>)
 @Serializable data class Home(val profile_id: String, val generated_at: String, val hero: Card? = null, val rows: List<Row>)

@@ -84,6 +84,7 @@ class Card(BaseModel):
     watchlist: bool = False
     badge: str | None = Field(None, description='Marke auf dem Bild, z. B. "Nächste Folge"')
     play_label: str = "Abspielen"
+    series_id: str | None = Field(None, description="Nur bei Folgen: die Serie. „Weiterschauen“ öffnet damit die Serie (`GET /items/{series_id}?episode_id=…`) statt der einzelnen Folge")
 
 
 class Row(BaseModel):
