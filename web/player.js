@@ -228,10 +228,10 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Fortschritt ---------------------------------------------------------
   const position = () => (started ? video.currentTime * 1000 : resumeAt);
   // Direkt gespielt gilt die echte Dauer des Streams; die Angabe des Medienlotsen (Analyse, TMDB) kann bei einzelnen Folgen falsch sein.
-  const duration = () => {
-    const real = isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : 0;
-    return (info?.mode === "direct" && real) || info?.duration_ms || real;
-  };
+  const streamLength = () => (isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : 0);
+  const duration = () => (info?.mode === "direct" && streamLength()) || info?.duration_ms || streamLength();
+  // „Nächste Folge“ nur, wenn die Länge stimmt: gemessen (Medienlotse) oder vom Stream selbst. Eine bloße TMDB-Laufzeit (ganze Minuten) reicht nicht.
+  const durationExact = () => !!streamLength() && info?.mode === "direct" || (!!info?.duration_ms && !info?.duration_estimated);
 
   // „Nächste Folge“ per Knopf oder Taste (nicht die Automatik): Der Medienlotse lernt daraus, wann der Abspann beginnt.
   let nextPressed = false;
@@ -239,7 +239,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   function report(event, last = false) {
     api.progress({ item_id: info.item_id, session_id: info.session_id, event, ...(event === "stop" && nextPressed ? { next_pressed: true } : {}),
-      position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(duration()) || null }, last)
+      position_ms: started ? Math.round(position()) : null, duration_ms: Math.round(durationExact() ? duration() : video.ended ? position() : 0) || null }, last)
       .then((r) => { if (!last && info) { showNotice(r?.notice); watchTime(r); } }).catch(() => {});
   }
 
@@ -348,7 +348,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     now.textContent = clock(at);
     total.textContent = all ? clock(all) : "";
     const lead = info?.outro?.lead_ms || NEXT_BEFORE_END;
-    nextOverlay.hidden = !(info?.next && started && all && all - at < lead && at < all);
+    nextOverlay.hidden = !(info?.next && started && all && durationExact() && all - at < lead && at < all);
     nextAuto();
     if (!nextOverlay.hidden) skipBtn.hidden = true;
     else skipBtn.hidden = !(info?.intro && started && at >= info.intro.start_ms - 500 && at < info.intro.end_ms - 1500);
