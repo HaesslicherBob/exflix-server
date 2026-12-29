@@ -7,7 +7,7 @@ import { missingSection } from "./missing.js";
 import { collectionRow } from "./collection.js";
 import { wishScreen } from "./wishes.js";
 import { layoutScreen } from "./layout.js";
-import { applyDesign, design, designButton } from "./design.js";
+import { applyDesign, current as design_, design, designButton, registerDesign } from "./design.js";
 import { liveScreen, livePlayer } from "./live.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
@@ -72,6 +72,7 @@ async function render() {
   const fresh = () => no === renderNo;
   try {
     if (!session.profile || page === "profil") return await showProfiles(fresh);
+    { const own = design_().pages?.[page]; if (own) return await own({ id, fresh, go, open, play, mount, navBar, back }); }   // eigener Bildschirm des gewählten Designs
     if (page === "titel" && id) return await showDetail(id, fresh);
     if (page === "person" && id) return await showPerson(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
@@ -194,14 +195,15 @@ function moreMenu(trigger, active) {
     entry("Profil wechseln", to("#/profil"), "user", "more-profile"),
     designButton(), entry("Vollbild ein/aus", () => { dr.close(); fullscreen.toggle(); }, "full", "more-fullscreen")]);
 }
-const navBar = (active) => design() === "abendlicht"
-  ? h("nav", { class: "nav", "data-nav": "x" }, brand(),
+const eveningNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand(),
     h("div", { class: "pill" }, NAV.filter(([id]) => ["home", "movies", "series", "live", "favorites"].includes(id)).map((n) => navButton(active, n))),
     navButton(active, NAV.find(([id]) => id === "search"), { bare: true }),
     button("Mehr", (e) => moreMenu(e.currentTarget, active), { icon: "more", bare: true, "data-key": "nav-more" }),
-    button((session.profile.name || "?").trim().charAt(0).toUpperCase(), () => go("#/profil"), { "data-avatar": true, style: { background: session.profile.color || "" }, "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }))
-  : h("nav", { class: "nav", "data-nav": "x" }, brand(), NAV.map((n) => navButton(active, n)),
+    button((session.profile.name || "?").trim().charAt(0).toUpperCase(), () => go("#/profil"), { "data-avatar": true, style: { background: session.profile.color || "" }, "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
+const classicNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand(), NAV.map((n) => navButton(active, n)),
     button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
+registerDesign({ id: "abendlicht", nav: eveningNav });
+const navBar = (active) => (design_().nav || classicNav)(active);
 // Folgen (z. B. „Weiterschauen“) öffnen ihre Serie mit dieser Folge vorgewählt, samt Wiedergabeposition.
 const open = (c) => go(c.type === "episode" && c.series_id ? `#/titel/${c.series_id}?episode=${c.id}` : `#/titel/${c.id}`);
 const play = (id, restart, version) => {

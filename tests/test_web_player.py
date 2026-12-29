@@ -33,8 +33,8 @@ def test_neue_seiten_sind_eingebunden():
 def test_waehlbares_design_ist_verdrahtet():
     web = Path(__file__).resolve().parent.parent / "web"
     app = (web / "app.js").read_text(encoding="utf-8")
-    assert 'import { applyDesign, design, designButton } from "./design.js"' in app and "applyDesign();" in app
-    assert 'design() === "abendlicht"' in app and "designButton()" in app
+    assert 'import { applyDesign, current as design_, design, designButton, registerDesign } from "./design.js"' in app and "applyDesign();" in app
+    assert 'registerDesign({ id: "abendlicht", nav: eveningNav })' in app and "designButton()" in app and "design_().nav" in app
     assert '/web/abendlicht.css' in (web / "index.html").read_text(encoding="utf-8")
     css = (web / "abendlicht.css").read_text(encoding="utf-8")
     assert all(l.startswith(('[data-design="abendlicht"]', "@media", "/*", "  [data-design", " ", "}")) or not l.strip() or l.startswith(("  ", "}")) for l in css.splitlines())
