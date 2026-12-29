@@ -106,7 +106,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       // Mitten in einer Wiederherstellung: Anfrage nach kurzer Pause wiederholen, bis die Versuche aufgebraucht sind.
       if (fails && fails < retryMax) { fails++; waitTimer = setTimeout(() => !closed && no === loadNo && load(choice), 1000); return; }
       if (switchSource(choice)) return;     // nichts mehr zu machen mit dieser Quelle: die nächste versuchen
-      return fail(e.message);
+      return fail(e.message, e.status !== 409);     // 409: der Server nennt einen festen Grund (Fernsehzeit, Quelle offline): Wiederholen ändert nichts
     }
     clearTimeout(waitTimer);
     if (closed || no !== loadNo) { // inzwischen verlassen: Transkodierung freigeben
@@ -150,7 +150,11 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       hls = new Hls({ startPosition: at, maxBufferLength: 30, backBufferLength: 30, fragLoadPolicy: { default: {
         maxTimeToFirstByteMs: 60000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
         errorRetry: { maxNumRetry: 4, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
+      const mine = hls;
       hls.on(Hls.Events.ERROR, (_, d) => {
+        // 404 auf Segment oder Playlist: Der Medienlotse hat die Sitzung beendet (Pause über 2 Minuten). Wiederholen hilft nicht,
+        // also sofort an derselben Stelle neu starten statt etwa 15 Sekunden dasselbe Segment zu versuchen.
+        if (hls === mine && d.response?.code === 404 && (d.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || d.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR || d.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)) return recover();
         if (!d.fatal) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); }
         else recover();
@@ -325,13 +329,13 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   // ---- Anzeige -------------------------------------------------------------
   function busy(text, share) { overlay.replaceChildren(text ? waiting(text, share) : ""); }
 
-  function fail(text) {
+  function fail(text, retry = true) {
     fails = 0;
     if (hint?.text) text = `${text} ${hint.text}`;    // der letzte Hinweis des Medienlotsen erklärt oft, warum
     finish();
-    overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, "Das hat nicht geklappt"),
+    overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "#000" } }, h("h1", {}, retry ? "Das hat nicht geklappt" : "Gerade nicht möglich"),
       h("p", { class: "muted", style: { margin: "1rem 0 2rem" } }, text),
-      h("div", { class: "buttons", "data-nav": "x" }, button("Erneut versuchen", () => load({ start_ms: Math.round(resumeAt) || null }), { icon: "restart" }), backButton(leave))));
+      h("div", { class: "buttons", "data-nav": "x" }, retry ? button("Erneut versuchen", () => load({ start_ms: Math.round(resumeAt) || null }), { icon: "restart" }) : "", backButton(leave))));
     focusFirst();
   }
 
