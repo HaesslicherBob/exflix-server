@@ -458,6 +458,16 @@ def test_wiedergabe_nimmt_voreinstellung_des_profils(client, monkeypatch):
     assert spuren({"audio": "en", "mode": "immer", "subtitle": "de"}, subtitle_index=-1) == ([1], []), "ausdrückliche Wahl des Geräts gilt"
 
 
+def test_zeit_endpunkt_fuer_mehrere_profile(client):
+    ZEIT.update(rest_s=600, text="Noch 10 Minuten.")
+    try:
+        assert client.get("/api/v1/time", params={"profile_id": U}).json() == {"rest_s": 600, "text": "Noch 10 Minuten."}
+        ZEIT.update(rest_s=None, text=None)
+        assert client.get("/api/v1/time", params={"profile_id": U}).json() == {"rest_s": None, "text": None}
+    finally:
+        ZEIT.update(rest_s=None, text=None)
+
+
 def test_sehzeit_sperrt_start_und_meldet_rest(client):
     Medienlotse.schreib.clear()
     ZEIT.update(rest_s=0, text="Die Fernsehzeit für heute ist aufgebraucht.")

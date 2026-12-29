@@ -52,6 +52,11 @@ class Me(BaseModel):
     profile_ids: list[str]
 
 
+class TimeLeft(BaseModel):
+    rest_s: int | None = Field(None, description="Verbleibende Fernsehzeit in Sekunden (Tageslimit, Schlafenszeit); leer = keine Grenze")
+    text: str | None = None
+
+
 class PinResult(BaseModel):
     ok: bool
     wait_s: int = Field(0, description="Nach zu vielen Fehlversuchen: so viele Sekunden warten")

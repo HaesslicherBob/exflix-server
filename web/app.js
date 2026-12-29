@@ -9,6 +9,7 @@ import { wishScreen } from "./wishes.js";
 import { layoutScreen } from "./layout.js";
 import { applyDesign, current as design_, design, designButton, registerDesign } from "./design.js";
 import { liveScreen, livePlayer } from "./live.js";
+import { applyKompassLook, kompassStart, lookButton } from "./kompass.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
@@ -72,7 +73,7 @@ async function render() {
   const fresh = () => no === renderNo;
   try {
     if (!session.profile || page === "profil") return await showProfiles(fresh);
-    { const own = design_().pages?.[page]; if (own) return await own({ id, fresh, go, open, play, mount, navBar, back }); }   // eigener Bildschirm des gewählten Designs
+    { const own = design_().pages?.[page]; if (own) return await own({ id, fresh, go, open, play, mount, navBar, back, showStart: () => showStart(undefined, null, fresh) }); }   // eigener Bildschirm des gewählten Designs
     if (page === "titel" && id) return await showDetail(id, fresh);
     if (page === "person" && id) return await showPerson(id, fresh);
     if (page === "spielen" && id) return showPlayer(id);
@@ -193,6 +194,7 @@ function moreMenu(trigger, active) {
     ...NAV.filter(([id]) => ["history", "wishes"].includes(id)).map(([id, text, hash, icon]) => entry(text, to(hash), icon, "more-" + id)),
     entry("Startseite anpassen", to("#/startseite"), "filter", "more-layout"),
     entry("Profil wechseln", to("#/profil"), "user", "more-profile"),
+    ...(design() === "kompass" ? [entry("Alle Reihen (Katalog)", to("#/alles"), "grid", "more-catalog"), lookButton()] : []),
     designButton(), entry("Vollbild ein/aus", () => { dr.close(); fullscreen.toggle(); }, "full", "more-fullscreen")]);
 }
 const eveningNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand(),
@@ -203,6 +205,13 @@ const eveningNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand
 const classicNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand(), NAV.map((n) => navButton(active, n)),
     button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 registerDesign({ id: "abendlicht", nav: eveningNav });
+const kompassNav = (active) => h("nav", { class: "nav", "data-nav": "x" }, brand(),
+    ...[["home", "Kompass", "#/", "home"], ...NAV.filter(([id]) => ["movies", "series", "live", "favorites"].includes(id))].map((n) => navButton(active, n)),
+    navButton(active, NAV.find(([id]) => id === "search"), { bare: true }),
+    button("Mehr", (e) => moreMenu(e.currentTarget, active), { icon: "more", bare: true, "data-key": "nav-more" }),
+    button((session.profile.name || "?").trim().charAt(0).toUpperCase(), () => go("#/profil"), { "data-avatar": true, style: { background: session.profile.color || "" }, "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }));
+const kompassPage = (ctx) => kompassStart(ctx);
+registerDesign({ id: "kompass", name: "Kompass", nav: kompassNav, pages: { "": kompassPage, undefined: kompassPage, alles: (ctx) => ctx.showStart() } });
 const navBar = (active) => (design_().nav || classicNav)(active);
 // Folgen (z. B. „Weiterschauen“) öffnen ihre Serie mit dieser Folge vorgewählt, samt Wiedergabeposition.
 const open = (c) => go(c.type === "episode" && c.series_id ? `#/titel/${c.series_id}?episode=${c.id}` : `#/titel/${c.id}`);
@@ -653,5 +662,6 @@ applyZoom();
 
 // ---- Los --------------------------------------------------------------------
 applyDesign();
+applyKompassLook();
 try { session.profile = JSON.parse(localStorage.getItem("kino.profil")); } catch { /* Profilauswahl zeigen */ }
 render();

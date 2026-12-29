@@ -588,6 +588,11 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
             return None
         return s if s.get("rest_s") is not None else None
 
+    @v1.get("/time", tags=["Profile"], summary="Verbleibende Fernsehzeit des Profils (leer = keine Grenze)")
+    def time_left(profile_id: str = Query()) -> m.TimeLeft:
+        s = time_state(user_id(profile_id))
+        return m.TimeLeft(rest_s=s["rest_s"], text=s.get("text")) if s else m.TimeLeft()
+
     session_clock: dict[str, float] = {}
 
     @v1.post("/playback", tags=["Wiedergabe"])
