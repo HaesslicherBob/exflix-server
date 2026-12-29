@@ -47,6 +47,17 @@ CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' blob: " + _or
 log = logging.getLogger("uvicorn.error")
 
 
+def _abbruch_ist_kein_fehler(satz: logging.LogRecord) -> bool:
+    """Bricht der Medienlotse beim Durchreichen ab (Neustart, Puffer verworfen) oder der Player mitten im Senden, meldet uvicorn das als
+    „Exception in ASGI application“. Das ist kein Fehler des Servers: Der Player stellt die Anfrage neu."""
+    ex = satz.exc_info[1] if satz.exc_info else None
+    text = str(ex) if ex is not None else ""
+    return not ("shorter than Content-Length" in text or "Too little data for declared Content-Length" in text)
+
+
+log.addFilter(_abbruch_ist_kein_fehler)
+
+
 class WebFiles(StaticFiles):
     """Immer nachfragen (ETag), damit nach einem Update keine alten Skripte laufen."""
 

@@ -869,3 +869,14 @@ def test_neues_profil_ist_sofort_da(client):
     finally:
         NEUE_PROFILE.clear()
         GERAETE["tv-schluessel"]["zugriff"] = alt
+
+
+def test_abbruch_beim_senden_wird_nicht_als_serverfehler_protokolliert():
+    import logging
+    from recommender.main import _abbruch_ist_kein_fehler as f
+
+    def satz(ex):
+        return logging.LogRecord("uvicorn.error", logging.ERROR, "x", 1, "Exception in ASGI application", None, (type(ex), ex, None) if ex else None)
+    assert f(satz(RuntimeError("Response content shorter than Content-Length")) ) is False
+    assert f(satz(RuntimeError("Too little data for declared Content-Length"))) is False
+    assert f(satz(RuntimeError("etwas anderes"))) is True and f(satz(None)) is True
