@@ -199,7 +199,7 @@ h2.note { font-size: 1.7rem; }
 .seek span > i { position: relative; display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
 .seek b { position: absolute; top: 50%; width: 1.3rem; height: 1.3rem; margin: -.65rem 0 0 -.65rem; border-radius: 50%; background: var(--accent); }
 .seek:focus-visible b { background: var(--focus); box-shadow: 0 0 0 .35rem var(--accent); }
-.player footer .buttons { margin-top: .6rem; align-items: center; }
+.player footer .buttons { margin-top: 2.6rem; align-items: center; }   /* Platz für die Beschriftung des Knopfs, damit sie die Zeit nicht verdeckt */
 .player .btn.bare { min-width: 4.4rem; min-height: 4.4rem; border-radius: 50%; }
 .player .btn.bare .icon { width: 2.3rem; height: 2.3rem; }
 .player .btn.bare::after { content: attr(aria-label); position: absolute; bottom: calc(100% + .5rem); left: 0; padding: .2rem .9rem; border-radius: .4rem;
@@ -217,6 +217,10 @@ h2.note { font-size: 1.7rem; }
 .menu { position: absolute; z-index: 4; right: var(--safe-x); bottom: 12rem; width: 40rem; max-width: 86vw; max-height: 60vh;
   padding: 1.4rem; border-radius: .8rem; background: #18181b; overflow-y: auto; }
 .menu h2 { font-size: 1.5rem; margin-bottom: .8rem; }
+.menu h3 { margin: 1rem 1.4rem .3rem; font-size: 1.2rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #a1a1aa); }
+.menu .muted { margin-bottom: .4rem; font-size: 1.2rem; }
+.menu .cue-sample { position: sticky; top: 0; z-index: 1; margin: .4rem 1.4rem .6rem; outline: .6rem solid #18181b; padding: 1.6rem .8rem; border-radius: .5rem; text-align: center; background: linear-gradient(90deg, #5b5b68, #c3c3cf); }
+.menu .cue-sample span { padding: .1rem .5rem; line-height: 1.5; }
 .menu .btn { display: flex; width: 100%; min-height: 3.4rem; padding: .5rem 1.4rem; background: none; white-space: normal; }
 .menu .btn:focus-visible { background: var(--focus); }
 .spinner { width: 4.4rem; height: 4.4rem; margin-bottom: 1.6rem; border: .45rem solid rgba(255, 255, 255, .25); border-top-color: #fff;
@@ -234,9 +238,23 @@ h2.note { font-size: 1.7rem; }
   .backdrop { width: 100%; }
   .hero { width: auto; right: var(--safe-x); }
   .hero h1, .detail h1 { font-size: 2.8rem; }
-  .nav { gap: .4rem; overflow-x: auto; }
+  /* Navigation unten, mit dem Daumen erreichbar */
+  :root { --navh: 5.8rem; }
+  .nav { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0; justify-content: space-around; overflow: visible;
+    padding: .4rem .4rem calc(.4rem + env(safe-area-inset-bottom)); background: rgba(22, 22, 26, .97); border-top: .1rem solid var(--surface-2); }
   .nav .brand { display: none; }
-  .nav .btn { flex: none; padding: 0 .7rem; }
+  .nav .btn, .detail .nav .btn { flex: 1 1 0; min-width: 0; justify-content: center; min-height: 4.6rem; padding: 0; border: 0; border-radius: .6rem; background: none; color: var(--muted); }
+  .nav .btn[aria-pressed="true"] { color: var(--accent); }
+  .nav .btn:focus-visible { color: #111; }
+  .nav .btn.full { display: none; }   /* sonst rutschen Profilwechsel und Suche aus dem Bild */
+  @media (hover: none) { .nav .btn:focus-visible { background: none; color: var(--muted); } .nav .btn[aria-pressed="true"]:focus-visible { color: var(--accent); } }   /* Touch: kein weißer Fokuskasten */
+  .scroll { padding-bottom: var(--navh); }
+  .hero { top: 2.2rem; }
+  .rows { top: calc(2.8rem + var(--hero)); }
+  .favorites .head, .library .head { padding-top: 2.6rem; }
+  .detail .top { padding-top: 3rem; }
+  .person-page .who { padding-top: 2.6rem; }
+  #toast { bottom: calc(var(--navh) + 1.4rem); }
   .nav .btn .label { display: none; }
   .nav .btn .icon { width: 2rem; height: 2rem; }
   .grid, .grid.posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem; }

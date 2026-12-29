@@ -281,7 +281,8 @@ function buildStart(slot, data) {
   };
   const follow = (c) => { clearTimeout(timer); timer = setTimeout(() => setHero(c), HERO_DELAY); };
   const fill = (d) => {
-    rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message ? [h("h2", { class: "note" }, d.message)] : []), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
+    rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message || d.rows.length ? (d.message ? [h("h2", { class: "note" }, d.message)] : [])
+      : [h("h2", { class: "note" }, "Hier gibt es noch nichts zu sehen."), h("p", { class: "hint note" }, "Für Kinderprofile gibt der Administrator Titel im Medienlotsen frei.")]), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
       card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })))), slot === "home" ? h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, button("Startseite anpassen", () => go("#/startseite"), { icon: "filter", "data-key": "layout" })) : "", h("div", { class: "end" }));
   };
   setHero(data.hero);
