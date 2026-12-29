@@ -117,7 +117,7 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def user_id(value: str) -> str:
         """Profilkennung prüfen: bekannt, für dieses Gerät erlaubt und (mit PIN) auf diesem Gerät freigeschaltet."""
         uid = item_id(value)
-        if svc.known_users and uid not in svc.known_users:
+        if svc.known_users and uid not in svc.known_users and not svc.ensure_user(uid):
             raise HTTPException(404, "Unbekanntes Profil")
         z.freies_profil(z.aktuell.get(), uid)
         return uid
@@ -125,6 +125,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def home_of(uid: str) -> tuple[m.Home, dict[str, dict]]:
         found = svc.home(uid)
         if found:
+            return found
+        if svc.ready and svc.ensure_user(uid) and (found := svc.home(uid)):
             return found
         if svc.ready:
             raise HTTPException(404, "Unbekanntes Profil")
@@ -239,7 +241,7 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def profile_pin(id: str, body: m.PinRequest, request: Request) -> m.PinResult:
         """PIN eines Profils prüfen. Der Medienlotse sperrt nach Fehlversuchen; bei richtiger PIN gilt das Profil auf diesem Gerät als freigeschaltet."""
         uid = item_id(id)
-        if svc.known_users and uid not in svc.known_users:
+        if svc.known_users and uid not in svc.known_users and not svc.ensure_user(uid):
             raise HTTPException(404, "Unbekanntes Profil")
         dev = z.aktuell.get() or {}
         z.sichtbares_profil(dev, uid)

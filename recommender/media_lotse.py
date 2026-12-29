@@ -136,6 +136,9 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
             try:
                 async for stueck in up.aiter_raw():
                     yield stueck
+            except httpx.HTTPError as e:
+                # Der Medienlotse bricht mitten im Strom ab (Neustart, Puffer wird verworfen): Antwort hier beenden statt eine ASGI-Ausnahme zu werfen.
+                log.warning("%s %s: Medienlotse hat die Antwort abgebrochen (%s)", _zeit(), pfad.rsplit("/", 1)[-1][:12], type(e).__name__)
             finally:
                 await asyncio.shield(up.aclose())
         return StreamingResponse(strom(), up.status_code, out)

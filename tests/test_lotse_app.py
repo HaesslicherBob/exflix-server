@@ -19,7 +19,7 @@ from tests.test_lotse import ANNA, INFO, KATALOG, M, S, F1, F2
 U = "0f" * 16
 PIN_PROFIL = "2" * 32
 GERAETE = {          # Schlüssel -> Antwort von /intern/geraete/pruefen
-    "tv-schluessel": {"id": "g1", "name": "TV", "sichtbar": [U, PIN_PROFIL], "zugriff": [U]},
+    "tv-schluessel": {"id": "g1", "name": "TV", "sichtbar": [U, PIN_PROFIL, "3" * 32], "zugriff": [U]},
     "kind-schluessel": {"id": "g2", "name": "Kinderzimmer", "sichtbar": [U], "zugriff": [U]},
 }
 ANFRAGEN = {"geheim-ok": {"status": "ok", "token": "neuer-schluessel"}, "geheim-wartet": {"status": "wartet"}}
@@ -42,6 +42,7 @@ WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "ja
 
 
 ZUSTAND = [{}]
+NEUE_PROFILE = []       # Profile, die der Medienlotse erst nach dem Start anlegt
 
 
 class Medienlotse(BaseHTTPRequestHandler):
@@ -172,7 +173,7 @@ class Medienlotse(BaseHTTPRequestHandler):
         if self.path.startswith("/intern/person/"):
             return self._json(INFO)
         if self.path.startswith("/intern/profile"):
-            return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None, "pin": True}])
+            return self._json([{"id": U, "name": "Markus", "bild": "u123"}, {"id": "2" * 32, "name": "Luke", "bild": None, "pin": True}, *NEUE_PROFILE])
         if self.path.startswith("/intern/verlauf"):
             return self._json({"verlauf": [{"titel": S, "art": "serie", "zuletzt": "2026-12-23T10:00:00+00:00", "gesehen": True, "folge": F1, "staffel": 1, "nummer": 1},
                                            {"titel": M, "art": "film", "zuletzt": "2026-01-01T10:00:00+00:00", "gesehen": False, "folge": None, "staffel": None, "nummer": None}]})
@@ -849,3 +850,22 @@ def test_ladehinweis_reicht_pufferabschnitte_durch(client):
     assert r["buffered"] == [[0.0, 0.4], [0.7, 0.75], [0.95, 1.0]]
     ZUSTAND[0] = {}
     assert client.get("/api/v1/playback/hint", params=q).json()["buffered"] == []
+
+
+def test_neues_profil_ist_sofort_da(client):
+    """Im Medienlotsen frisch angelegtes Profil: nicht bis zur nächsten Erneuerung (10 Minuten) „Unbekanntes Profil“."""
+    neu = "3" * 32
+    svc = client.app.state.service
+    assert client.get(f"/api/v1/home?profile_id={neu}").status_code == 404
+    NEUE_PROFILE.append({"id": neu, "name": "Mia", "bild": None})
+    alt = GERAETE["tv-schluessel"]["zugriff"]
+    GERAETE["tv-schluessel"]["zugriff"] = [U, neu]
+    try:
+        svc._neu_zeit = -1e9                      # die Sperre gegen erfundene Kennungen gilt nur für kurz Zurückliegendes
+        svc.jf._profile_zeit = None               # Profilliste und Geräterechte sind sonst bis zu 10 bzw. 15 Sekunden zwischengespeichert
+        client.app.state.zugang._cache.clear()
+        r = client.get(f"/api/v1/home?profile_id={neu}")
+        assert r.status_code == 200 and r.json()["profile_id"] == neu
+    finally:
+        NEUE_PROFILE.clear()
+        GERAETE["tv-schluessel"]["zugriff"] = alt

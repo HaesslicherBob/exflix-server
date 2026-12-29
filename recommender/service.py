@@ -42,6 +42,8 @@ class Service:
         self.last_refresh: str | None = None
         self.last_error: str | None = None
         self._lock = threading.Lock()
+        self._neu_lock = threading.Lock()
+        self._neu_zeit = -1e9
         self._stop = threading.Event()
 
     # ---- Aufbau ------------------------------------------------------------
@@ -76,6 +78,27 @@ class Service:
             self._build(uid, self.rec.plan(uid, recents[uid], shared, tags[uid]))
         self.last_refresh, self.last_error = _now(), None
         log.info("Startseiten erneuert in %.1f s", time.monotonic() - started)
+
+    def ensure_user(self, uid: str) -> bool:
+        """Profil, das erst nach der letzten Erneuerung im Unterbau angelegt wurde: sofort dazunehmen statt bis zu 10 Minuten „Unbekanntes Profil“ zu zeigen.
+        Höchstens alle 10 Sekunden nachfragen, damit erfundene Kennungen den Unterbau nicht belasten."""
+        if uid in self.homes:
+            return True
+        with self._neu_lock:
+            if uid in self.homes:
+                return True
+            if time.monotonic() - self._neu_zeit < 10:
+                return uid in self.known_users
+            self._neu_zeit = time.monotonic()
+            try:
+                users = {norm_id(u["Id"]) for u in self.jf.users()}
+                if uid in users:
+                    self.refresh_all()
+                else:
+                    self.known_users = users
+            except Exception as e:  # noqa: BLE001 - dann bleibt es beim alten Stand
+                log.warning("Neues Profil nicht geladen: %s", type(e).__name__)
+            return uid in self.homes
 
     def refresh_favorites(self, uid: str) -> None:
         """Favoriten- und Merklisten-Zeile der Startseite neu lesen."""
