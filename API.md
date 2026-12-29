@@ -23,6 +23,7 @@ daraus erzeugte Beschreibung unter `/openapi.json` (lesbar unter `/docs`).
 | Methode und Pfad | Parameter | Antwort |
 |---|---|---|
 | GET `/profiles` | | `Profile[]` (`pin` = geschützt) |
+| GET `/time` | `profile_id` | `TimeLeft` (`rest_s` = verbleibende Fernsehzeit in Sekunden, leer = keine Grenze; `text`). Für Vorschläge mehrerer Profile (Design „Kompass“) |
 | POST `/profiles/{id}/pin` | `{"pin"}` | `PinResult` (`ok`, `wait_s`, `message`): prüft die PIN beim Wechsel in ein Profil; nach 5 Fehlversuchen sperrt der Medienlotse 30 s, dann doppelt so lang. Kein Login: die PIN schützt nur den Wechsel |
 | GET `/home` | `profile_id` | `Home` |
 | GET `/items/{id}` | `profile_id`, `episode_id` (nur bei Serien, optional) | `Detail`; mit `episode_id` ist diese Folge samt Position vorgewählt (`play_item_id`, `selected_season_id`), sonst die nächste |

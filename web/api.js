@@ -24,6 +24,13 @@ const after = (path) => saved.then(() => call(path));
 export const session = { profile: null };
 const pid = () => "profile_id=" + session.profile.id;
 
+// Lesezugriffe für ein anderes (freigeschaltetes) Profil, z. B. „Kompass“ mit mehreren Zuschauern; PIN-Profile antworten 423, solange sie gesperrt sind.
+export const asProfile = (id) => ({
+  item: (itemId) => call(`/items/${itemId}?profile_id=${id}`),
+  watchlist: () => call(`/watchlist?profile_id=${id}`),
+  time: () => call(`/time?profile_id=${id}`),
+});
+
 export const api = {
   profiles: () => call("/profiles"),
   checkPin: (id, pin) => post(`/profiles/${id}/pin`, { pin }),
@@ -49,6 +56,7 @@ export const api = {
   browse: (kind, genre) => after(`/browse/${kind}?${pid()}${genre ? "&genre=" + encodeURIComponent(genre) : ""}`),
   favorites: () => call(`/favorites?${pid()}`),
   watchlist: () => call(`/watchlist?${pid()}`),
+  time: () => call(`/time?${pid()}`),
   history: () => call(`/history?${pid()}`),
   recommend: (id, to, note) => post(`/items/${id}/recommend`, { profile_id: session.profile.id, to_profile_id: to, note }),
   hideRecommendation: (id) => call(`/items/${id}/recommendation?${pid()}`, { method: "DELETE" }),

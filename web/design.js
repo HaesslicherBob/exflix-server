@@ -10,6 +10,7 @@ export const DESIGNS = { get length() { return registry.size; }, [Symbol.iterato
   some: (f) => [...registry.values()].some(f), find: (f) => [...registry.values()].find(f), findIndex: (f) => [...registry.values()].findIndex(f), at: (i) => [...registry.values()][i] };
 registerDesign({ id: "klassisch", name: "Klassisch" });
 registerDesign({ id: "abendlicht", name: "Abendlicht" });
+registerDesign({ id: "kompass", name: "Kompass" });
 /** Eintrag des gewählten Designs (nav, pages), sonst leer. */
 export const current = () => registry.get(design()) || {};
 const KEY = "kino.design";
@@ -22,7 +23,7 @@ export const designName = () => DESIGNS.find((d) => d.id === design()).name;
 export function applyDesign() {
   document.documentElement.dataset.design = design();
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.content = design() === "abendlicht" ? "#0a0c14" : "#101012";
+  if (m) m.content = { abendlicht: "#0a0c14", kompass: "#1c1611" }[design()] || "#101012";
 }
 
 // Nächstes Design wählen; die Seite lädt neu, damit alles (Navigation, Aufbau) neu entsteht.

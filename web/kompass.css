@@ -1,0 +1,81 @@
+/* Design „Kompass“: Entscheidungshilfe statt Katalog. Standard gedämpft (dunkles Braun, blendet abends nicht), optional hell.
+   Wirkt nur mit <html data-design="kompass">; die Helligkeit steuert data-look="dunkel|hell". */
+[data-design="kompass"] {
+  --bg: #1c1611; --surface: #2a211a; --surface-2: #3a2e24; --text: #efe4d0; --muted: #b3a38b;
+  --accent: #e0773c; --focus: #efe4d0; --r: 1.6rem; --card: 14rem; --hero: 15rem; --on-accent: #1c1611; --chip: #2a211a; --chip-on: #efe4d0; --chip-on-text: #1c1611;
+}
+html[data-design="kompass"][data-look="hell"] {
+  --bg: #f3ecdf; --surface: #faf6ee; --surface-2: #e2d6c0; --text: #2a2118; --muted: #6b5a42;
+  --accent: #d9622b; --focus: #2a2118; --on-accent: #fff; --chip: #faf6ee; --chip-on: #2a2118; --chip-on-text: #f3ecdf;
+}
+[data-design="kompass"] html, html[data-design="kompass"] { background: var(--bg); }
+[data-design="kompass"] body { background: var(--bg); font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+[data-design="kompass"] h1, [data-design="kompass"] h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.01em; }
+
+/* Knöpfe: Kapseln; Auswahl = gefüllt, Fokus = Ring in der Akzentfarbe */
+[data-design="kompass"] .btn { border-radius: 4rem; min-height: 3.6rem; padding: 0 1.8rem; background: var(--chip); border: .2rem solid var(--surface-2); color: var(--text); }
+[data-design="kompass"] .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+[data-design="kompass"] .btn[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-text); border-color: var(--chip-on); }
+[data-design="kompass"] .btn:focus-visible { outline: .3rem solid var(--accent); outline-offset: .3rem; background: var(--chip); color: var(--text); }
+[data-design="kompass"] .btn[aria-pressed="true"]:focus-visible { background: var(--chip-on); color: var(--chip-on-text); }
+[data-design="kompass"] .btn.primary:focus-visible { background: var(--accent); color: var(--on-accent); }
+[data-design="kompass"] .btn:focus-visible .icon .cut { stroke: var(--bg); }
+[data-design="kompass"] .drawer, [data-design="kompass"] .menu { background: var(--surface); color: var(--text); border-radius: 2rem 0 0 2rem; }
+[data-design="kompass"] .menu { border-radius: 2rem; }
+[data-design="kompass"] .drawer .btn:focus-visible, [data-design="kompass"] .menu .btn:focus-visible { background: var(--chip); color: var(--text); }
+[data-design="kompass"] .drawer input { width: 100%; height: 4rem; padding: 0 1.4rem; border-radius: 2rem; background: var(--bg); border: .2rem solid var(--surface-2); color: var(--text); }
+[data-design="kompass"] .drawer input:focus { outline: .3rem solid var(--accent); }
+
+/* Navigation: Marke links, Ziele flach, Profil rechts */
+[data-design="kompass"] .nav { gap: .6rem; }
+[data-design="kompass"] .nav .brand { font-family: Georgia, serif; font-weight: 400; letter-spacing: 0; font-size: 2.2rem; }
+[data-design="kompass"] .nav .brand::before { display: none; }
+[data-design="kompass"] .nav .brand b { color: var(--accent); }
+[data-design="kompass"] .nav .btn { background: none; border-color: transparent; color: var(--muted); }
+[data-design="kompass"] .nav .btn[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-text); }
+[data-design="kompass"] .nav .btn:focus-visible { background: none; color: var(--text); }
+[data-design="kompass"] .nav .btn[aria-pressed="true"]:focus-visible { background: var(--chip-on); color: var(--chip-on-text); }
+[data-design="kompass"] .nav > .btn[data-avatar] { justify-content: center; width: 3.6rem; min-width: 3.6rem; padding: 0; border-radius: 50%; color: var(--on-accent); font-weight: 800; }
+[data-design="kompass"] .nav .btn.full { display: none; }
+
+/* Kompass-Startseite */
+[data-design="kompass"] .kompass .k-body { padding: 7.4rem var(--safe-x) 2rem; max-width: 130rem; }
+[data-design="kompass"] .kompass h1 { font-size: 3.6rem; line-height: 1.05; max-width: 60rem; }
+[data-design="kompass"] .kompass h2 { margin: 1.3rem 0 .5rem; font-family: system-ui, sans-serif; font-size: 1.3rem; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+[data-design="kompass"] .k-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; flex-wrap: wrap; }
+[data-design="kompass"] .k-head .buttons { margin-bottom: .6rem; }
+[data-design="kompass"] .k-card .hint { margin: 0; }
+[data-design="kompass"] .k-kicker { margin: 0 0 1rem; font-size: 1.4rem; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+[data-design="kompass"] .k-chips { display: flex; flex-wrap: wrap; gap: 1rem; }
+[data-design="kompass"] .k-body > .buttons { margin-top: 1.6rem; }
+[data-design="kompass"] .k-chips .btn { min-height: 3.2rem; }
+[data-design="kompass"] .k-continue { margin-top: 1rem; }
+[data-design="kompass"] .k-note { margin: 2rem 0 0; max-width: 70rem; color: var(--muted); }
+[data-design="kompass"] .k-cards { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 2.4rem; margin-top: 1.6rem; align-items: start; }
+[data-design="kompass"] .k-card { padding: 1.4rem; border-radius: 2rem; background: var(--surface); box-shadow: 0 .6rem 2.4rem rgba(0, 0, 0, .18); }
+[data-design="kompass"] .k-card .pic { display: block; position: relative; height: 12rem; border-radius: 1.2rem; overflow: hidden; background: var(--surface-2); }
+[data-design="kompass"] .k-card.big .pic { height: 16rem; }
+[data-design="kompass"] .k-card .pic img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+[data-design="kompass"] .k-card .pic .fallback { display: flex; height: 100%; align-items: center; justify-content: center; padding: 1rem; text-align: center; color: var(--muted); }
+[data-design="kompass"] .k-card h3 { margin: .9rem 0 .1rem; font-size: 2rem; }
+[data-design="kompass"] .k-card.big h3 { font-size: 2.6rem; }
+[data-design="kompass"] .k-why { margin: .5rem 0 .9rem; padding-left: 1.6rem; color: var(--muted); font-size: 1.25rem; }
+[data-design="kompass"] .k-card .buttons { gap: .6rem; }
+[data-design="kompass"] .k-card .btn { min-height: 3.2rem; padding: 0 1.2rem; }
+[data-design="kompass"] .k-card .btn.bare { min-width: 3.2rem; padding: 0; }
+@media (min-width: 701px) { [data-design="kompass"] .tight .nav .label, [data-design="kompass"].tight .nav .label { display: inline; } }
+[data-design="kompass"] .hint { color: var(--muted); }
+
+@media (max-width: 700px) {
+  [data-design="kompass"] .kompass .k-body { padding: 2.4rem var(--safe-x) 2rem; }
+  [data-design="kompass"] .kompass h1 { font-size: 3.4rem; }
+  [data-design="kompass"] .kompass h2 { margin: 1.8rem 0 .8rem; font-size: 1.1rem; }
+  [data-design="kompass"] .k-chips { gap: .6rem; }
+  [data-design="kompass"] .k-chips .btn { min-height: 3.4rem; padding: 0 1.2rem; font-size: 1.3rem; }
+  [data-design="kompass"] .k-cards { grid-template-columns: 1fr; gap: 1.4rem; }
+  [data-design="kompass"] .k-card.big .pic, [data-design="kompass"] .k-card .pic { height: 18rem; }
+  [data-design="kompass"] .nav { background: var(--surface); border-top-color: var(--surface-2); }
+  [data-design="kompass"] .nav .btn { background: none; border: 0; border-radius: .6rem; }
+  [data-design="kompass"] .nav .btn[aria-pressed="true"] { background: none; color: var(--accent); }
+  [data-design="kompass"] .nav > .btn[data-avatar] { display: none; }
+}
