@@ -7,3 +7,8 @@ SRC = (Path(__file__).resolve().parent.parent / "web" / "player.js").read_text(e
 def test_cast_style_und_cfg_vor_screen_deklariert():
     screen = SRC.index('const screen = h("section"')
     assert SRC.index("const cfg = loadSettings()") < SRC.index("const castStyle") < screen
+
+
+def test_hls_404_startet_sofort_neu_und_feste_gruende_ohne_wiederholen():
+    assert "d.response?.code === 404" in SRC and "return recover()" in SRC, "beendete HLS-Sitzung: nicht 15 s dasselbe Segment versuchen"
+    assert "fail(e.message, e.status !== 409)" in SRC, "Fernsehzeit/Quelle offline: kein nutzloser „Erneut versuchen“-Knopf"
