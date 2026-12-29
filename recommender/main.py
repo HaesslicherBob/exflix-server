@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 import urllib.error
+import uuid
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
@@ -276,7 +277,91 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
 
     @v1.get("/home", tags=["Start"], responses={503: {"description": "Startseite wird vorbereitet"}})
     def home(profile_id: str) -> m.Home:
-        return home_of(user_id(profile_id))[0]
+        uid = user_id(profile_id)
+        return with_layout(home_of(uid)[0], uid)
+
+    # ---- Startseite je Profil: Zeilen aus/ein, gespeicherte Filter als Zeilen (nur Medienlotse) ----
+
+    KNOWN_ROWS = {"weiterschauen": "Weiterschauen", "wunsch_da": "Dein Wunsch ist da", "empfohlen": "Für dich empfohlen", "merkliste": "Meine Liste", "favoriten": "Deine Favoriten"}
+
+    def layout_of(uid: str) -> dict:
+        if not hasattr(jf, "startseite"):
+            return {"aus": [], "filter": []}
+        try:
+            return jf.startseite(uid)
+        except (urllib.error.URLError, OSError, BackendError):
+            return {"aus": [], "filter": []}     # ohne Medienlotse die normale Startseite
+
+    def filter_row(uid: str, f: dict) -> m.Row | None:
+        try:
+            page = library.page(uid, f["kind"], f.get("sort") or "added", None, None, list(f["filters"]), 0, 30)
+        except (BadFilter, BackendError):
+            return None
+        return m.Row(id="f-" + f["id"], title=f["name"], items=page.items) if page.items else None
+
+    def with_layout(home_: m.Home, uid: str) -> m.Home:
+        lay = layout_of(uid)
+        rows = [r for r in home_.rows if r.id not in lay["aus"]]
+        rows += [r for f in lay["filter"] if "f-" + f["id"] not in lay["aus"] and (r := filter_row(uid, f))]
+        return home_.model_copy(update={"rows": rows}) if rows != home_.rows else home_
+
+    def layout_out(uid: str, lay: dict | None = None) -> m.HomeLayout:
+        lay = lay or layout_of(uid)
+        rows, seen = [], set()
+        for r in home_of(uid)[0].rows:
+            if r.id not in seen:
+                seen.add(r.id)
+                rows.append(m.HomeLayoutRow(id=r.id, title=r.title, hidden=r.id in lay["aus"]))
+        for i in lay["aus"]:
+            if i in KNOWN_ROWS and i not in seen:
+                seen.add(i)
+                rows.append(m.HomeLayoutRow(id=i, title=KNOWN_ROWS[i], hidden=True))
+        rows += [m.HomeLayoutRow(id="f-" + f["id"], title=f["name"], hidden="f-" + f["id"] in lay["aus"], custom=True, kind=f["kind"]) for f in lay["filter"]]
+        return m.HomeLayout(profile_id=uid, rows=rows)
+
+    def layout_need() -> None:
+        if not hasattr(jf, "startseite"):
+            raise NichtUmgesetzt("Die Startseite je Profil anpassen gibt es nur mit dem Medienlotsen")
+
+    @v1.get("/home/layout", tags=["Start"], summary="Zeilen der Startseite dieses Profils (auch ausgeblendete) und gespeicherte Filter")
+    def home_layout(profile_id: str) -> m.HomeLayout:
+        layout_need()
+        return layout_out(user_id(profile_id))
+
+    @v1.put("/home/layout", tags=["Start"], summary="Zeilen der Startseite ausblenden: `hidden` ist die ganze Liste der ausgeblendeten Kennungen")
+    def home_layout_set(body: m.HomeLayoutRequest) -> m.HomeLayout:
+        layout_need()
+        uid = user_id(body.profile_id)
+        try:
+            return layout_out(uid, jf.startseite_setzen(uid, aus=body.hidden))
+        except urllib.error.HTTPError as e:
+            if e.code == 400:
+                raise HTTPException(400, "Das lässt sich nicht speichern") from None
+            raise
+
+    @v1.post("/home/filters", tags=["Start"], summary="Filter der Bibliothek als eigene Zeile auf der Startseite speichern")
+    def home_filter_add(body: m.SavedFilterRequest) -> m.HomeLayout:
+        layout_need()
+        uid = user_id(body.profile_id)
+        try:                                    # nur Filter, die der Unterbau versteht
+            library.page(uid, body.kind, body.sort, None, None, body.filters, 0, 1)
+        except BadFilter as e:
+            raise HTTPException(400, str(e)) from None
+        lay = jf.startseite(uid)
+        if len(lay["filter"]) >= 12:
+            raise HTTPException(400, "Es lassen sich höchstens 12 Filter als Zeile speichern")
+        neu = {"id": uuid.uuid4().hex[:8], "name": body.name.strip(), "kind": body.kind, "filters": body.filters, "sort": body.sort}
+        return layout_out(uid, jf.startseite_setzen(uid, filter=[*lay["filter"], neu]))
+
+    @v1.delete("/home/filters/{filter_id}", tags=["Start"], summary="Gespeicherte Filter-Zeile löschen")
+    def home_filter_del(filter_id: str, profile_id: str) -> m.HomeLayout:
+        layout_need()
+        uid = user_id(profile_id)
+        lay = jf.startseite(uid)
+        rest = [f for f in lay["filter"] if f["id"] != filter_id]
+        if len(rest) == len(lay["filter"]):
+            raise HTTPException(404, "Gibt es nicht")
+        return layout_out(uid, jf.startseite_setzen(uid, aus=[i for i in lay["aus"] if i != "f-" + filter_id], filter=rest))
 
     @v1.get("/items/{id}", tags=["Titel"])
     def item(id: str, profile_id: str, episode_id: str | None = None) -> m.Detail:
@@ -436,6 +521,23 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         if antwort is None:
             raise HTTPException(404, "Serie nicht gefunden")
         return missing_of(uid, sid, antwort)
+
+    @v1.get("/movies/{id}/collection", tags=["Titel"], summary="Teile der Filmreihe dieses Films, die nicht in der Bibliothek liegen (mit Wünschen des Profils)")
+    def movie_collection(id: str, profile_id: str) -> m.Collection:
+        mid, uid = item_id(id), user_id(profile_id)
+        if not hasattr(jf, "reihe"):
+            return m.Collection(movie_id=mid)
+        d = jf.reihe(uid, mid)
+
+        def datum(x: str) -> str:
+            return f"{x[8:10].lstrip('0')}. {x[5:7].lstrip('0')}. {x[:4]}" if len(x) == 10 and x[4] == "-" else ""
+
+        parts = [m.CollectionPart(
+            tmdb_id=p["tmdb"], title=p["titel"], year=p["jahr"], image=wish_image(p["poster"]), image_path=p["poster"], upcoming=p["kommt"],
+            wish=m.MissingWish(id=p["wunsch"]["id"], status=p["wunsch"]["status"], status_text=WISH_TEXT[p["wunsch"]["status"]]) if p.get("wunsch") else None,
+            subtitle=(f"erscheint {datum(p['datum'])}" if p["kommt"] and datum(p["datum"]) else "noch ohne Termin" if p["kommt"] else str(p["jahr"] or "")))
+            for p in d["teile"]]
+        return m.Collection(movie_id=mid, name=d.get("name") or "", available=d.get("vorhanden") or 0, parts=parts)
 
     @v1.get("/series/{id}/orders/{order_id}", tags=["Titel"], summary="Andere Folgenreihenfolge (z. B. DVD) mit den vorhandenen Folgen")
     def series_order(id: str, order_id: str, profile_id: str) -> m.EpisodeOrder:

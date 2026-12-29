@@ -115,19 +115,24 @@ def _lang(code: str | None) -> str:
     return _LANG.get(c) or _LANG.get(c[:2]) or c
 
 
-def preferred_tracks(src: dict, prefs: dict) -> tuple[int | None, int | None]:
+def preferred_tracks(src: dict, prefs: dict, original: str | None = None) -> tuple[int | None, int | None]:
     """(Tonspur, Untertitel) nach der Voreinstellung des Profils; None = nichts Besonderes (Standardspur, Untertitel aus).
 
-    Ton: die Spur in der Wunschsprache (die mit den meisten Kanälen, kein Kommentar). Untertitel nur als Text (WebVTT),
+    Ton: Rangfolge der Wunschsprachen ("de,en,orig", `orig` = Originalsprache des Titels laut TMDB, hier `original`); die erste, die die Fassung
+    hat (die Spur mit den meisten Kanälen, kein Kommentar). Hat sie keine, bleibt die Standardspur. Untertitel nur als Text (WebVTT),
     Bildformate bleiben der manuellen Wahl überlassen, weil sie eingebrannt werden müssten.
     Modi: erzwungen = nur erzwungene Spur; fremdsprachig = zusätzlich eine normale Spur, wenn der Ton nicht in dieser Sprache ist; immer.
     """
     audio, subs = streams_of(src, "Audio"), streams_of(src, "Subtitle")
-    want = _lang(prefs.get("audio"))
     pick = None
-    if want:
+    for token in [t for t in str(prefs.get("audio") or "").split(",") if t.strip()]:
+        want = _lang(original) if token.strip().lower() in ("orig", "original") else _lang(token.strip())
+        if not want:
+            continue
         match = [a for a in audio if _lang(a.get("Language")) == want and "comment" not in (a.get("DisplayTitle") or "").lower()]
         pick = max(match, key=lambda a: a.get("Channels") or 0, default=None)
+        if pick:
+            break
     default = next((a for a in audio if a["Index"] == src.get("DefaultAudioStreamIndex")), audio[0] if audio else None)
     heard = _lang((pick or default or {}).get("Language"))
     mode, sub_lang = prefs.get("mode") or "aus", _lang(prefs.get("subtitle") or "de")
@@ -240,7 +245,7 @@ def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | 
         wanted = norm_id(req.version_id) if req.version_id else None
         basis = next((v for v in (playable or versions) if not wanted or norm_id(v["Id"]) == wanted), None)
         if basis:
-            a, s = preferred_tracks(basis, prefs(uid))
+            a, s = preferred_tracks(basis, prefs(uid), item.get("OriginalLanguage"))
             req = req.model_copy(update={"audio_index": a, "subtitle_index": s})
     direct = direct_source(req, playable)
     data, src = ({}, direct) if direct else _negotiate(

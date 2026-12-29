@@ -162,6 +162,17 @@ class Lotse:
             self._live[profil] = (self._now(), out)
         return out
 
+    def live_plaetze(self) -> dict:
+        """Belegte Anbieter-Plätze, kurz gemerkt; der Medienlotse rechnet nur mit dem, was er selbst hält."""
+        with self._lock:
+            z = getattr(self, "_plaetze", None)
+            if z and self._now() - z[0] < 3:
+                return z[1]
+        roh = self._fetch("/intern/plaetze")
+        with self._lock:
+            self._plaetze = (self._now(), roh)
+        return roh
+
     def live_favorit(self, profil: str, kanal: str, an: bool) -> None:
         self._fetch(f"/intern/kanaele/{int(kanal)}/favorit", "PUT", {"profil": profil, "favorit": bool(an)})
         with self._lock:
@@ -342,7 +353,7 @@ class Lotse:
         dto = {"Id": t["id"], "Name": t["name"], "SortName": t["name"].casefold(), "Type": "Movie" if film else "Series",
                "ProductionYear": t.get("jahr"), "Overview": m.get("beschreibung") or None, "Genres": m.get("genres") or [],
                "OfficialRating": m.get("freigabe") or None, "CommunityRating": note, "RatingSource": quelle, "OriginalTitle": m.get("original") or None,
-               "Taglines": [m["slogan"]] if m.get("slogan") else [], "People": leute, "Studios": [{"Name": s} for s in m.get("studios") or []], "Collection": m.get("sammlung") or None,
+               "Taglines": [m["slogan"]] if m.get("slogan") else [], "People": leute, "Studios": [{"Name": s} for s in m.get("studios") or []], "Collection": m.get("sammlung") or None, "OriginalLanguage": m.get("original_sprache") or None,
                "ProviderIds": {k: str(v) for k, v in (("Tmdb", t.get("tmdb")), ("Imdb", t.get("imdb"))) if v},
                "DateCreated": t.get("hinzugefuegt"), "PremiereDate": (m.get("datum") or None),
                "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")) if film else None,
@@ -370,7 +381,8 @@ class Lotse:
                 "Overview": m.get("beschreibung") or None, "RunTimeTicks": _ticks(minuten=m.get("laufzeit_min")),
                 "PremiereDate": m.get("datum") or None, "ProductionYear": serie.get("ProductionYear"),
                 "ImageTags": {"Primary": "e"} if m.get("bild") else {}, "SeriesPrimaryImageTag": "p" if serie["ImageTags"] else None,
-                "MediaSources": self._quellen(t, f.get("fassungen") or []), "UserData": {}}
+                "MediaSources": self._quellen(t, f.get("fassungen") or []), "UserData": {},
+                "OriginalLanguage": (t.get("meta") or {}).get("original_sprache") or None}
 
     # ---- Profile, Bibliotheken ------------------------------------------------
 
@@ -412,6 +424,18 @@ class Lotse:
             if e.code != 404:
                 raise
             return {"staffeln": [], "folgen": [], "gruppen": []}
+
+    def reihe(self, user_id: str, movie_id: str) -> dict:
+        """Fehlende Teile der Filmreihe (leer, wenn der Film zu keiner gehört oder TMDB nicht antwortet)."""
+        self.auffrischen()
+        if (erl := self._erlaubt(user_id)) is not None and movie_id not in erl:
+            return {"name": "", "teile": []}
+        try:
+            return self._fetch(f"/intern/film/{movie_id}/reihe?profil={user_id}")
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 502):
+                raise
+            return {"name": "", "teile": []}
 
     def luecken_wunsch(self, user_id: str, series_id: str, staffel: int, folge: int | None) -> dict | None:
         if series_id not in self._staffeln or ((erl := self._erlaubt(user_id)) is not None and series_id not in erl):
@@ -497,6 +521,19 @@ class Lotse:
         """Ton- und Untertitel-Voreinstellung des Profils (aus dem Medienlotsen)."""
         p = next((p for p in self._profile_lesen() if p["id"] == user_id), None) or {}
         return {"audio": p.get("audio_sprache") or "", "mode": p.get("untertitel_modus") or "aus", "subtitle": p.get("untertitel_sprache") or "de"}
+
+    def startseite(self, user_id: str) -> dict:
+        """Ausgeblendete Zeilen und gespeicherte Filter des Profils (leer, wenn der Medienlotse sie nicht liefert)."""
+        try:
+            return self._fetch(f"/intern/profil/{user_id}/startseite")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            return {"aus": [], "filter": []}
+
+    def startseite_setzen(self, user_id: str, aus: list[str] | None = None, filter: list[dict] | None = None) -> dict:  # noqa: A002
+        body = {k: v for k, v in (("aus", aus), ("filter", filter)) if v is not None}
+        return self._fetch(f"/intern/profil/{user_id}/startseite", "PUT", body)
 
     def pin_pruefen(self, user_id: str, pin: str, geraet: str = "") -> dict:
         """Fragt den Medienlotsen (der die PIN gespeichert hat und gegen Raten sperrt). Bei richtiger PIN gilt das Profil für `geraet` als freigeschaltet."""

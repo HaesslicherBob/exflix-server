@@ -31,3 +31,16 @@ def test_untertitelmodi():
     assert p(mode="fremdsprachig", audio="de") == (3, 6), "Ton deutsch: nur erzwungene"
     assert p(mode="immer", subtitle="fr") == (None, None), "Bildformat wird nicht von selbst gewählt"
     assert p(mode="immer", subtitle="en") == (None, 7)
+
+
+def test_rangfolge_der_tonsprachen():
+    # 1. Wahl fehlt (ja), 2. Wahl Deutsch ist da
+    assert preferred_tracks(QUELLE, {"audio": "ja,de", "mode": "aus"}) == (3, None)
+    # Original = Englisch laut TMDB: ist die Standardspur, also nichts zu ändern
+    assert preferred_tracks(QUELLE, {"audio": "orig,de", "mode": "aus"}, "en") == (None, None)
+    # Original unbekannt: wird übersprungen, danach Deutsch
+    assert preferred_tracks(QUELLE, {"audio": "orig,de", "mode": "aus"}, None) == (3, None)
+    # Original = Japanisch gibt es nicht, dann Deutsch
+    assert preferred_tracks(QUELLE, {"audio": "orig,de", "mode": "aus"}, "ja") == (3, None)
+    # nichts passt: Standardspur
+    assert preferred_tracks(QUELLE, {"audio": "ja,fr", "mode": "aus"}) == (None, None)

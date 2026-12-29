@@ -4,7 +4,9 @@ import { showLibrary } from "./library.js";
 import { openPlayer } from "./player.js";
 import { trailerButton } from "./trailer.js";
 import { missingSection } from "./missing.js";
+import { collectionRow } from "./collection.js";
 import { wishScreen } from "./wishes.js";
+import { layoutScreen } from "./layout.js";
 import { liveScreen, livePlayer } from "./live.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
@@ -76,6 +78,7 @@ async function render() {
     if (page === "live" && id) return showLivePlayer(id);
     if (page === "live") return await showLive();
     if (page === "wuensche") return await showWishes();
+    if (page === "startseite") return await showLayout();
     if (page === "verlauf") return await showHistory(fresh);
     if (page === "favoriten") return await showFavorites(fresh);
     if (page === "merkliste") return await showFavorites(fresh);   // alter Name: Favoriten und Merkliste sind „Meine Liste“
@@ -280,7 +283,7 @@ function buildStart(slot, data) {
   const fill = (d) => {
     rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message || d.rows.length ? (d.message ? [h("h2", { class: "note" }, d.message)] : [])
       : [h("h2", { class: "note" }, "Hier gibt es noch nichts zu sehen."), h("p", { class: "hint note" }, "Für Kinderprofile gibt der Administrator Titel im Medienlotsen frei.")]), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
-      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })))), h("div", { class: "end" }));
+      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })))), slot === "home" ? h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, button("Startseite anpassen", () => go("#/startseite"), { icon: "filter", "data-key": "layout" })) : "", h("div", { class: "end" }));
   };
   setHero(data.hero);
   fill(data);
@@ -316,6 +319,13 @@ function showLivePlayer(id) {
 }
 
 // ---- Wunschliste ------------------------------------------------------------
+async function showLayout() {
+  const { el, load } = layoutScreen(navBar, () => { delete kept.home; go("#/"); });
+  await load();
+  mount("layout", el);
+  refocus();
+}
+
 async function showWishes() {
   const { el, load } = wishScreen(navBar, open);
   await load();
@@ -399,12 +409,21 @@ async function showDetail(id, fresh) {
     if (first && list.focus_index) first.closest(".track").scrollLeft = first.offsetLeft - line.querySelector(".card").offsetLeft;
   };
   let seasonReady;
-  if (d.seasons.length) {
-    const buttons = d.seasons.map((s) => button(s.title, () => showSeason(s.id, buttons).catch((e) => toast(e.message)), { "data-key": s.id }));
+  // Extras (Staffel 0) stehen als eigene Zeile unter den Folgen, nicht als Staffel im Umschalter (nur wenn es auch echte Staffeln gibt).
+  const extraSeason = d.seasons.length > 1 ? d.seasons.find((s) => s.number === 0) : null;
+  const seasonList = extraSeason ? d.seasons.filter((s) => s !== extraSeason) : d.seasons;
+  const selected = seasonList.some((s) => s.id === d.selected_season_id) ? d.selected_season_id : seasonList[0]?.id;
+  const extrasBox = h("div");
+  if (extraSeason) api.episodes(d.id, extraSeason.id).then((l) => {
+    if (l.items.length) extrasBox.replaceChildren(row(`Extras (${l.items.length})`, l.items.map((c) => card(c, { long: true, onclick: () => play(c.id) })), "episodes"));
+  }).catch(() => {});
+  if (seasonList.length) {
+    const buttons = seasonList.map((s) => button(s.title, () => showSeason(s.id, buttons).catch((e) => toast(e.message)), { "data-key": s.id }));
     eps.append(h("div", { class: "seasons", "data-nav": "x" }, buttons));
-    seasonReady = showSeason(d.selected_season_id, buttons).catch((e) => toast(e.message));
+    seasonReady = showSeason(selected, buttons).catch((e) => toast(e.message));
   }
   if (missing) eps.append(missing.el);
+  eps.append(extrasBox);
   if (d.cast.length) below.append(row("Besetzung", d.cast.map((p) => person(p, () => go(`#/person/${p.id}`)))));
   focusFirst();
   await seasonReady;
@@ -412,6 +431,7 @@ async function showDetail(id, fresh) {
   api.similar(d.id).then((s) => {
     if (s.items.length) below.append(row("Ähnliche Titel", s.items.map((c) => card(c, { onclick: () => open(c) }))));
   }).catch(() => {});
+  if (d.type === "movie") collectionRow(d.id).then((el) => { if (el && fresh()) below.prepend(el); });
 }
 
 // ---- Person -----------------------------------------------------------------

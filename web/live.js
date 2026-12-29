@@ -166,7 +166,8 @@ export function liveScreen(navBar, openChannel) {
   };
   const input = h("input", { type: "search", placeholder: "Sender suchen", "aria-label": "Sender suchen", autocomplete: "off", "data-key": "q", value: state.query,
     oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { state.query = e.target.value; draw(); }, 250); } });
-  const el = h("section", { class: "screen scroll live favorites" }, navBar("live"), h("div", { class: "head" }, h("h1", {}, "Live-TV")),
+  const slotsEl = h("p", { class: "muted slots", role: "status", hidden: true });
+  const el = h("section", { class: "screen scroll live favorites" }, navBar("live"), h("div", { class: "head" }, h("h1", {}, "Live-TV"), slotsEl),
     h("div", { class: "searchbar", "data-nav": "y" }, input), chips, note, h("div", { class: "livegrid" }, list, epgBox, h("div", { class: "liveside" }, shot, favBtn, detail)));
   // Rechts springt von der Senderliste ins Programm, links zurück.
   el.onKey = (e) => {
@@ -177,6 +178,10 @@ export function liveScreen(navBar, openChannel) {
   };
   const load = async () => {
     const d = await channels();
+    if (d.slots) {     // belegte Anbieter-Plätze, wie der Medienlotse sie zählt
+      slotsEl.hidden = false; slotsEl.classList.toggle("full", !d.slots.free);
+      slotsEl.textContent = "Anbieter: " + d.slots.text + (d.slots.free ? "" : ". Wer jetzt einen weiteren Sender öffnet, braucht freie Plätze.");
+    }
     chips.replaceChildren(...["", FAV, ...d.categories].map((name) => h("button", { type: "button", class: "btn", "data-cat": name, "data-key": "c-" + name,
       onclick: () => { state.category = name; draw(); } }, name || "Alle")));
     draw();
