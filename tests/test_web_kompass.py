@@ -29,7 +29,7 @@ def test_mehrere_profile_regeln_im_code():
 @pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
 def test_logik():
     script = f"""
-import {{ fitsTime, matchesMood, timeState, lookFor, reasons, score }} from "{(WEB / 'kompass-logik.js').as_posix()}";
+import {{ fitsTime, matchesMood, timeState, lookFor, reasons, score, tally, episodesFit, episodeReasons, dayKey, choiceText }} from "{(WEB / 'kompass-logik.js').as_posix()}";
 const m = (min, extra = {{}}) => ({{ type: "movie", runtime_ms: min * 60000, genres: ["Komödie"], year: 1990, ...extra }});
 console.log(JSON.stringify([
   fitsTime(m(90), "mittel", null), fitsTime(m(90), "mittel", 3600), fitsTime(m(20), "kurz", null), fitsTime(m(150), "lang", null),
@@ -40,6 +40,11 @@ console.log(JSON.stringify([
   lookFor("dunkel", 12), lookFor("hell", 22), lookFor("auto", 12), lookFor("auto", 20),
   reasons(m(105), {{ listNames: ["Anna"], unplayedForAll: true, names: ["Markus", "Anna"] }}),
   score({{ played: true }}, []) < score({{ played: false }}, []),
+  tally(["a", "b", "b"], ["a", "b", "c"]), tally(["a", "b"], ["b", "a", "c"]), tally([], ["x", "y"]),
+  episodesFit({{ runtime_ms: 42 * 60000 }}, "mittel"), episodesFit({{ runtime_ms: 42 * 60000 }}, "egal"), episodesFit({{ runtime_ms: 60 * 60000 }}, "kurz"),
+  episodeReasons({{ subtitle: "S2 F4", progress_text: "noch 31 Min.", runtime_ms: 42 * 60000 }}, "mittel"),
+  dayKey("p1", 2), choiceText({{ kind: "film", time: "mittel", mood: "lachen" }}),
+  fitsTime({{ type: "episode", runtime_ms: 99 * 60000 }}, "kurz", null),
 ]));
 """
     out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout
@@ -50,3 +55,7 @@ console.log(JSON.stringify([
     assert r[11:15] == ["dunkel", "hell", "hell", "dunkel"]
     assert r[15] == ["Steht auf der Liste von Anna", "Noch keiner von euch hat es gesehen", "Läuft ca. 105 Min.", "Komödie"]
     assert r[16] is True
+    assert r[17:20] == ["b", "b", "x"], "Mehrheit, bei Gleichstand der bessere Vorschlag"
+    assert r[20:23] == [2, None, 1]
+    assert r[23] == ["S2 F4 · noch 31 Min.", "Zeit für 2 Folgen"]
+    assert r[24] == "p1:2" and r[25] == "Film · ca. 90 Min. · Zum Lachen" and r[26] is True

@@ -4,10 +4,14 @@
 import { api, asProfile, session } from "./api.js";
 import { button, drawer, h, picture, toast, waiting } from "./ui.js";
 import { focus, focusFirst } from "./nav.js";
-import { DEFAULTS, KINDS, MOODS, WHO_TIME, fitsTime, lookFor, matchesMood, reasons, score, timeState } from "./kompass-logik.js";
+import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesMood, reasons, score, tally, timeState } from "./kompass-logik.js";
 
 const KEY = "kino.kompass", LOOK = "kino.kompass.look";
 const load = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; } };
+const DAYS = "kino.kompass.tage";
+const dayMap = () => { try { return JSON.parse(localStorage.getItem(DAYS)) || {}; } catch { return {}; } };
+const rememberDay = (profileId, c) => { try { const m = dayMap(); m[dayKey(profileId, new Date().getDay())] = { time: c.time, kind: c.kind, mood: c.mood }; localStorage.setItem(DAYS, JSON.stringify(m)); } catch { /* gesperrter Speicher */ } };
+const lastDay = (profileId) => dayMap()[dayKey(profileId, new Date().getDay())] || null;
 const save = (c) => { try { localStorage.setItem(KEY, JSON.stringify({ time: c.time, kind: c.kind, mood: c.mood })); } catch { /* gesperrter Speicher */ } };
 
 // ---- Helligkeit: gedämpft (Standard, blendet abends nicht), hell oder nach Uhrzeit ----
@@ -39,6 +43,7 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
   const body = h("div", { class: "k-body", "data-block": true });
   const el = h("section", { class: "screen kompass scroll", "data-align": "start" }, navBar("home"), body);
   mount("home", el, () => unlocked.forEach((id) => api.lockProfile(id)));
+  const weekday = new Date().toLocaleDateString("de-DE", { weekday: "long" });
   const clock = new Date().toLocaleDateString("de-DE", { weekday: "long" }) + ", " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
 
   function askPin(p, done) {
@@ -74,7 +79,8 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       h("h2", {}, "Was darf es sein?"), chips(KINDS, cfg.kind, (v) => { cfg.kind = v; ask(); }),
       h("h2", {}, "Wie viel Zeit?"), chips(WHO_TIME, cfg.time, (v) => { cfg.time = v; ask(); }),
       h("h2", {}, "Stimmung"), chips(MOODS.map((m) => [m.id, m.label]), cfg.mood, (v) => { cfg.mood = v; ask(); }),
-      h("div", { class: "buttons", "data-nav": "x" }, button("Vorschläge zeigen", () => { save(cfg); suggest(); }, { primary: true, icon: "play", "data-key": "k-go", "data-autofocus": true })),
+      h("div", { class: "buttons", "data-nav": "x" }, button("Vorschläge zeigen", () => { save(cfg); suggest(); }, { primary: true, icon: "play", "data-key": "k-go", "data-autofocus": true }),
+        ...(lastDay(me.id) ? [button(`Wie letzten ${weekday}: ${choiceText(lastDay(me.id))}`, () => { Object.assign(cfg, lastDay(me.id)); save(cfg); suggest(); }, { icon: "clock", "data-key": "k-day" })] : [])),
       wait);
     continueRow(wait);
     focusFirst();
@@ -107,14 +113,16 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
     const picked = profiles.filter((p) => who.has(p.id));
     const others = picked.filter((p) => p.id !== me.id);
     const kinds = cfg.kind === "film" ? ["movies"] : cfg.kind === "serie" ? ["series"] : ["movies", "series"];
+    rememberDay(me.id, cfg);
+    const resume = async () => new Map(((await api.home().catch(() => ({ rows: [] }))).rows.find((r) => r.id === "weiterschauen")?.items || []).map((c) => [c.id, c]));   // Serienabend: die angefangenen Serien
     const [times, lists, cards] = await Promise.all([
       Promise.all(picked.map(async (p) => ({ name: p.name, ...(await (p.id === me.id ? api.time() : asProfile(p.id).time()).catch(() => ({ rest_s: null }))) }))),
       Promise.all(picked.map(async (p) => ({ name: p.name, ids: new Set(((await (p.id === me.id ? api.watchlist() : asProfile(p.id).watchlist()).catch(() => ({ rows: [] }))).rows || []).flatMap((r) => r.items.map((c) => c.id))) }))),
-      pool(kinds)]);
+      cfg.kind === "weiter" ? resume() : pool(kinds)]);
     if (!el.isConnected) return;
     const { restS, over } = timeState(times);
     if (over.length) return notice(`Für ${over.join(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${over.length > 1 ? "sie" : over[0]}.`);
-    const ranked = [...cards.values()].filter((c) => fitsTime(c, cfg.time, restS) && matchesMood(c, cfg.mood))
+    const ranked = [...cards.values()].filter((c) => fitsTime(c, cfg.time, restS) && (cfg.kind === "weiter" || matchesMood(c, cfg.mood)))
       .map((c) => ({ c, on: lists.filter((l) => l.ids.has(c.id)).map((l) => l.name) })).map((x) => ({ ...x, s: score(x.c, x.on) })).sort((a, b) => b.s - a.s);
     const shown = new Set();
     const nextThree = async () => {                              // jedes andere Profil muss den Titel sehen dürfen (404 = nicht freigegeben) und darf ihn noch nicht gesehen haben
@@ -125,7 +133,7 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
         const checked = await Promise.all(batch.map(async (x) => {
           shown.add(x.c.id);
           if (!others.length) return { ...x, ok: true, all: !x.c.played };
-          const res = await Promise.all(others.map((p) => asProfile(p.id).item(x.c.id).then((d) => ({ played: d.played }), () => null)));
+          const res = await Promise.all(others.map((p) => asProfile(p.id).item(x.c.series_id || x.c.id).then((d) => ({ played: d.played }), () => null)));
           return { ...x, ok: res.every(Boolean), all: !x.c.played && res.every((r) => r && !r.played) };
         }));
         found.push(...checked.filter((x) => x.ok));
@@ -141,28 +149,44 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       h("div", { class: "buttons", "data-nav": "x" }, button("Anders wählen", ask, { icon: "back", primary: true, "data-key": "k-again", "data-autofocus": true })));
     focusFirst();
   }
-  function show(list, more, times) {
+  function show(list, more, times, heading) {
     if (!list.length) return notice("Für diese Auswahl gibt es nichts, das für alle passt. Lockert Zeit oder Stimmung, oder nehmt ein Profil heraus.");
     const n = names();
     const cardFor = (x, big) => {
-      const c = x.c, movie = c.type === "movie";
+      const c = x.c, movie = c.type === "movie", episode = c.type === "episode";
       return h("article", { class: `k-card${big ? " big" : ""}` },
         picture(c.images.card || c.images.poster, big ? 800 : 480, c.title, "pic"),
         h("h3", {}, c.title), h("p", { class: "hint" }, (c.meta?.length ? c.meta.slice(0, 3) : [c.year]).filter(Boolean).join(" · ")),
-        h("ul", { class: "k-why" }, reasons(c, { listNames: x.on, unplayedForAll: x.all, names: n }).map((t) => h("li", {}, t))),
+        h("ul", { class: "k-why" }, (episode ? episodeReasons(c, cfg.time) : reasons(c, { listNames: x.on, unplayedForAll: x.all, names: n })).map((t) => h("li", {}, t))),
         h("div", { class: "buttons", "data-nav": "x" },
-          button(movie ? "Starten" : "Ansehen", () => (movie ? play(c.id) : open(c)), { primary: true, icon: "play", "data-key": "k-play-" + c.id, "data-autofocus": big }),
+          button(episode ? "Weiterschauen" : movie ? "Starten" : "Ansehen", () => (movie || episode ? play(c.id) : open(c)), { primary: true, icon: "play", "data-key": "k-play-" + c.id, "data-autofocus": big }),
           button("Details", () => open(c), { icon: "info", bare: true, "data-key": "k-info-" + c.id }),
           button("Merken", async () => { try { await api.flag(c.id, "watchlist", true); toast("Auf Meine Liste gesetzt"); } catch (e) { toast(e.message); } }, { icon: "heart", bare: true, "data-key": "k-keep-" + c.id })));
     };
     const rest = times.filter((t) => t.rest_s != null);
-    body.replaceChildren(h("div", { class: "k-head" }, h("div", {}, h("p", { class: "k-kicker" }, `${n.join(" & ")}`), h("h1", {}, list.length === 1 ? "Ein Vorschlag." : `${list.length} Vorschläge.`)),
+    body.replaceChildren(h("div", { class: "k-head" }, h("div", {}, h("p", { class: "k-kicker" }, `${n.join(" & ")}`), h("h1", {}, heading || (list.length === 1 ? "Ein Vorschlag." : `${list.length} Vorschläge.`))),
         h("div", { class: "buttons", "data-nav": "x" },
           button("Noch drei", async () => { body.replaceChildren(waiting("Einen Moment …")); const next = await more(); if (!el.isConnected) return; show(next, more, times); }, { icon: "restart", "data-key": "k-more" }),
+          ...(n.length > 1 && list.length > 1 ? [button("Abstimmen", () => vote(list, more, times), { icon: "check", "data-key": "k-vote" })] : []),
           button("Anders wählen", ask, { icon: "back", "data-key": "k-again" }))),
       h("div", { class: "k-cards" }, list.map((x, i) => cardFor(x, i === 0))),
       ...(n.length > 1 ? [h("p", { class: "hint k-note" }, `Es laufen nur Titel, die alle ${n.length} sehen dürfen.${rest.length ? " Die Länge richtet sich nach der kürzesten Restzeit." : ""} Gezählt wird die Fernsehzeit von ${me.name}.`)] : []));
     focusFirst();
+  }
+  // Abstimmung reihum: jeder wählt für sich (die Fernbedienung wandert), bei Gleichstand gewinnt der besser bewertete Vorschlag.
+  function vote(list, more, times) {
+    const voters = names(), votes = [];
+    const turn = (i) => {
+      if (i >= voters.length) {
+        const winner = list.find((x) => x.c.id === tally(votes, list.map((y) => y.c.id)));
+        return show([winner], more, times, `Gewählt: ${winner.c.title}`);
+      }
+      body.replaceChildren(h("p", { class: "k-kicker" }, `Stimme ${i + 1} von ${voters.length}`), h("h1", {}, `${voters[i]}, was möchtest du?`),
+        h("div", { class: "k-cards vote", "data-nav": "x" }, list.map((x, k) => h("button", { type: "button", class: "card k-vote", "data-key": "k-v-" + x.c.id, "data-autofocus": k === 0, onclick: () => { votes.push(x.c.id); turn(i + 1); } },
+          picture(x.c.images.card || x.c.images.poster, 480, x.c.title, "pic"), h("span", { class: "name" }, x.c.title)))));
+      focusFirst();
+    };
+    turn(0);
   }
   ask();
 }
