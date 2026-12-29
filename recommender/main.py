@@ -47,6 +47,17 @@ CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' blob: " + _or
 log = logging.getLogger("uvicorn.error")
 
 
+def _abbruch_ist_kein_fehler(satz: logging.LogRecord) -> bool:
+    """Bricht der Medienlotse beim Durchreichen ab (Neustart, Puffer verworfen) oder der Player mitten im Senden, meldet uvicorn das als
+    „Exception in ASGI application“. Das ist kein Fehler des Servers: Der Player stellt die Anfrage neu."""
+    ex = satz.exc_info[1] if satz.exc_info else None
+    text = str(ex) if ex is not None else ""
+    return not ("shorter than Content-Length" in text or "Too little data for declared Content-Length" in text)
+
+
+log.addFilter(_abbruch_ist_kein_fehler)
+
+
 class WebFiles(StaticFiles):
     """Immer nachfragen (ETag), damit nach einem Update keine alten Skripte laufen."""
 
@@ -117,7 +128,7 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def user_id(value: str) -> str:
         """Profilkennung prüfen: bekannt, für dieses Gerät erlaubt und (mit PIN) auf diesem Gerät freigeschaltet."""
         uid = item_id(value)
-        if svc.known_users and uid not in svc.known_users:
+        if svc.known_users and uid not in svc.known_users and not svc.ensure_user(uid):
             raise HTTPException(404, "Unbekanntes Profil")
         z.freies_profil(z.aktuell.get(), uid)
         return uid
@@ -125,6 +136,8 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def home_of(uid: str) -> tuple[m.Home, dict[str, dict]]:
         found = svc.home(uid)
         if found:
+            return found
+        if svc.ready and svc.ensure_user(uid) and (found := svc.home(uid)):
             return found
         if svc.ready:
             raise HTTPException(404, "Unbekanntes Profil")
@@ -239,7 +252,7 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
     def profile_pin(id: str, body: m.PinRequest, request: Request) -> m.PinResult:
         """PIN eines Profils prüfen. Der Medienlotse sperrt nach Fehlversuchen; bei richtiger PIN gilt das Profil auf diesem Gerät als freigeschaltet."""
         uid = item_id(id)
-        if svc.known_users and uid not in svc.known_users:
+        if svc.known_users and uid not in svc.known_users and not svc.ensure_user(uid):
             raise HTTPException(404, "Unbekanntes Profil")
         dev = z.aktuell.get() or {}
         z.sichtbares_profil(dev, uid)
