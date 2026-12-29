@@ -1,0 +1,105 @@
+/* Design „Abendlicht“: tiefes Nachtblau, warmes Bernstein, runde Formen, schwebende Navigation.
+   Wirkt nur mit <html data-design="abendlicht">; alles Übrige bleibt „Klassisch“. */
+[data-design="abendlicht"] {
+  --bg: #0a0c14; --surface: #131726; --surface-2: #1c2236; --text: #f3f1ec; --muted: #a3a9bd;
+  --accent: #ffb454; --accent-2: #ff7a59; --focus: #fff; --r: 1.6rem; --card: 15rem; --hero: 17rem;
+}
+[data-design="abendlicht"] body {
+  background: radial-gradient(60rem 36rem at 85% -5%, #3a2a52 0, transparent 70%), radial-gradient(50rem 30rem at 5% 15%, #16324a 0, transparent 70%), var(--bg);
+  background-attachment: fixed;
+}
+[data-design="abendlicht"] html, html[data-design="abendlicht"] { background: var(--bg); }
+[data-design="abendlicht"] body { font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+[data-design="abendlicht"] h1 { letter-spacing: -.02em; font-weight: 800; }
+
+/* Knöpfe: Pillen, Hauptknopf mit Farbverlauf, Fokus = weißer Ring + Leuchten */
+[data-design="abendlicht"] .btn { border-radius: 4rem; min-height: 3.8rem; padding: 0 2rem; background: rgba(255, 255, 255, .1); border: 0; }
+[data-design="abendlicht"] .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #2a1500; font-weight: 800; }
+[data-design="abendlicht"] .btn:focus-visible { background: rgba(255, 255, 255, .16); color: var(--text);
+  box-shadow: 0 0 0 .28rem #fff, 0 0 2.6rem rgba(255, 180, 84, .45); }
+[data-design="abendlicht"] .btn.primary:focus-visible { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #2a1500; }
+[data-design="abendlicht"] .btn[aria-pressed="true"] { border: 0; }
+[data-design="abendlicht"] .btn:focus-visible .icon .cut { stroke: #2c2c32; }
+[data-design="abendlicht"] .drawer .btn:focus-visible, [data-design="abendlicht"] .menu .btn:focus-visible { background: rgba(255, 255, 255, .16); color: var(--text); }
+[data-design="abendlicht"] .drawer, [data-design="abendlicht"] .menu { background: #10131f; border-radius: 2rem 0 0 2rem; }
+[data-design="abendlicht"] .menu { border-radius: 2rem; }
+
+/* Navigation: schwebende Pille in der Mitte, Marke links, Profil rechts */
+[data-design="abendlicht"] .nav { justify-content: center; gap: .8rem; }
+[data-design="abendlicht"] .nav .brand { position: absolute; left: 0; margin: 0; font-size: 2.2rem; letter-spacing: -.02em; }
+[data-design="abendlicht"] .nav .brand::before { display: none; }
+[data-design="abendlicht"] .nav .brand b { color: var(--accent); }
+[data-design="abendlicht"] .nav .pill { display: flex; gap: .3rem; padding: .4rem; border-radius: 5rem; background: rgba(19, 23, 38, .72);
+  backdrop-filter: blur(14px); border: .1rem solid rgba(255, 255, 255, .08); }
+[data-design="abendlicht"] .nav .pill .btn { background: none; min-height: 3.2rem; padding: 0 1.6rem; color: var(--muted); }
+[data-design="abendlicht"] .nav .pill .btn .icon { display: none; }
+[data-design="abendlicht"] .nav .pill .btn[aria-pressed="true"] { background: var(--text); color: #111; }
+[data-design="abendlicht"] .nav .pill .btn:focus-visible { background: rgba(255, 255, 255, .16); color: var(--text); }
+[data-design="abendlicht"] .nav .pill .btn[aria-pressed="true"]:focus-visible { background: var(--text); color: #111; }
+[data-design="abendlicht"] .nav > .btn { background: rgba(19, 23, 38, .72); backdrop-filter: blur(14px); }
+[data-design="abendlicht"] .nav > .btn.bare { min-width: 3.8rem; min-height: 3.8rem; border-radius: 50%; }
+[data-design="abendlicht"] .nav > .btn[data-avatar] { position: absolute; right: 0; justify-content: center; width: 3.8rem; min-width: 3.8rem; padding: 0; border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #2a1500; font-weight: 800; }
+[data-design="abendlicht"] .detail .nav .btn, [data-design="abendlicht"] .nav .pill .btn { background: none; }
+[data-design="abendlicht"] .detail .nav .btn[aria-pressed="true"] { background: var(--text); }
+
+/* Beschriftungen bleiben sichtbar (die Klassik blendet sie bei kleiner Fensterbreite aus) */
+@media (min-width: 701px) { [data-design="abendlicht"] .tight .nav .label, [data-design="abendlicht"].tight .nav .label { display: inline; } }
+
+/* Titelbereich */
+[data-design="abendlicht"] .hero { top: 7.4rem; width: 56rem; }
+[data-design="abendlicht"] .hero h1 { font-size: 4.2rem; }
+[data-design="abendlicht"] .rows { top: calc(8rem + var(--hero)); }
+[data-design="abendlicht"] .backdrop { width: 82%; height: 40rem; }
+[data-design="abendlicht"] .backdrop::after {
+  background: linear-gradient(90deg, var(--bg) 0, rgba(10, 12, 20, .7) 32%, rgba(10, 12, 20, 0) 72%), linear-gradient(0deg, var(--bg) 0, rgba(10, 12, 20, 0) 50%); }
+[data-design="abendlicht"] .meta { color: var(--muted); }
+[data-design="abendlicht"] .row h2 { font-size: 1.9rem; letter-spacing: -.01em; }
+
+/* Karten: rund, Fokus mit Ring und Schatten, „Weiterschauen“ größer */
+[data-design="abendlicht"] .card .pic { border-radius: var(--r); background: var(--surface); }
+[data-design="abendlicht"] .card:focus-visible .pic { transform: scale(1.06); box-shadow: 0 0 0 .3rem #fff, 0 1.4rem 3rem rgba(0, 0, 0, .6); }
+[data-design="abendlicht"] .row-weiterschauen { --card: 22rem; }
+[data-design="abendlicht"] .bar { height: .35rem; background: rgba(255, 255, 255, .3); }
+[data-design="abendlicht"] .bar i, [data-design="abendlicht"] .detail .wide i, [data-design="abendlicht"] .seek span > i { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+[data-design="abendlicht"] .seen { border-radius: 2rem; background: rgba(10, 12, 20, .8); color: var(--accent); font-weight: 700; }
+[data-design="abendlicht"] .episodes .card, [data-design="abendlicht"] .episodes { --card: 19rem; }
+[data-design="abendlicht"] .seasons .btn[aria-pressed="true"] { background: var(--text); color: #111; }
+[data-design="abendlicht"] .seasons .btn[aria-pressed="true"]:focus-visible { box-shadow: 0 0 0 .28rem var(--accent); }
+[data-design="abendlicht"] .chips .btn[aria-pressed="true"] { background: var(--text); color: #111; }
+
+/* Profile, Suche */
+[data-design="abendlicht"] .profile span { border-radius: 50%; }
+[data-design="abendlicht"] .profile:focus-visible span { box-shadow: 0 0 0 .35rem #fff, 0 0 3rem rgba(255, 180, 84, .5); }
+[data-design="abendlicht"] .search input, [data-design="abendlicht"] .drawer input { border-radius: 4rem; padding: 0 2.2rem; }
+[data-design="abendlicht"] .search input:focus, [data-design="abendlicht"] .drawer input:focus { border-color: var(--accent); }
+
+/* Player: breiter Balken, runde Knöpfe, Bernsteinfarbe */
+[data-design="abendlicht"] .seek span { height: .7rem; border-radius: 1rem; }
+[data-design="abendlicht"] .seek b { background: #fff; width: 1.7rem; height: 1.7rem; margin: -.5rem 0 0 -.85rem; }
+[data-design="abendlicht"] .seek:focus-visible b { box-shadow: 0 0 0 .5rem rgba(255, 180, 84, .55); }
+[data-design="abendlicht"] .player .btn.bare { background: rgba(255, 255, 255, .14); }
+[data-design="abendlicht"] .player .btn.bare:focus-visible { background: #fff; color: #111; }
+[data-design="abendlicht"] .player .notice { border-color: var(--accent); }
+
+/* Handy: Navigation unten (Pille wird zur Leiste), Profil liegt unter „Mehr“ */
+@media (max-width: 700px) {
+  [data-design="abendlicht"] { --card: 13rem; }
+  [data-design="abendlicht"] .nav { justify-content: space-around; }
+  [data-design="abendlicht"] .nav .pill { display: contents; }
+  [data-design="abendlicht"] .nav > .btn[data-avatar] { display: none; }
+  [data-design="abendlicht"] .nav .pill .btn .icon, [data-design="abendlicht"] .nav .btn .icon { display: block; }
+  [data-design="abendlicht"] .nav .btn, [data-design="abendlicht"] .nav .pill .btn { background: none; backdrop-filter: none; border-radius: .6rem; }
+  [data-design="abendlicht"] .nav .btn.bare { flex: 1 1 0; min-width: 0; border-radius: .6rem; }
+  [data-design="abendlicht"] .nav .btn[aria-pressed="true"], [data-design="abendlicht"] .nav .pill .btn[aria-pressed="true"] { background: none; color: var(--accent); }
+  [data-design="abendlicht"] .nav { background: rgba(14, 17, 28, .96); border-top-color: var(--surface-2); }
+  [data-design="abendlicht"] .row-weiterschauen { --card: 17rem; }
+  [data-design="abendlicht"] .hero { top: 2.2rem; width: auto; right: var(--safe-x); }
+  [data-design="abendlicht"] .hero h1 { font-size: 3rem; }
+  [data-design="abendlicht"] .rows { top: calc(2.8rem + var(--hero)); }
+  [data-design="abendlicht"] .backdrop { width: 100%; height: 30rem; }
+}
+
+/* Unterseiten (nur „Zurück“): links statt in der Mitte */
+[data-design="abendlicht"] .nav:not(:has(.pill)) { justify-content: flex-start; }
+[data-design="abendlicht"] .nav:not(:has(.pill)) .btn { background: rgba(19, 23, 38, .72); backdrop-filter: blur(14px); }

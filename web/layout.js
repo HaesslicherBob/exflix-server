@@ -1,12 +1,13 @@
 // „Startseite anpassen“: Zeilen ein- und ausblenden, gespeicherte Filter-Zeilen löschen. Gilt je Profil und auf allen Geräten.
 import { api } from "./api.js";
 import { backButton, button, h, toast } from "./ui.js";
+import { designButton } from "./design.js";
 
 export function layoutScreen(navBar, back) {
   const list = h("div", { class: "layout-rows", "data-nav": "y" });
   const el = h("section", { class: "screen scroll" }, navBar("home"), h("div", { class: "head", style: { padding: "1rem var(--safe-x) 0" } }, h("h1", {}, "Startseite anpassen")),
     h("p", { class: "muted", style: { padding: "0 var(--safe-x)" } }, "Was dieses Profil auf der Startseite sieht. Eigene Zeilen entstehen in Filme oder Serien mit „Als Zeile speichern“."),
-    list, h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, backButton(back)));
+    list, h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, backButton(back), designButton()));
   let rows = [];
 
   async function save(next) {
