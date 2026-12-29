@@ -63,6 +63,9 @@ html[data-design="kompass"][data-look="hell"] {
 [data-design="kompass"] .k-card .buttons { gap: .6rem; }
 [data-design="kompass"] .k-card .btn { min-height: 3.2rem; padding: 0 1.2rem; }
 [data-design="kompass"] .k-card .btn.bare { min-width: 3.2rem; padding: 0; }
+[data-design="kompass"] .k-card:not(.big) .buttons { gap: .4rem; flex-wrap: nowrap; }
+[data-design="kompass"] .k-card:not(.big) .btn { padding: 0 1rem; }
+[data-design="kompass"] .k-card:not(.big) .btn.bare { min-width: 2.8rem; min-height: 2.8rem; padding: 0; }
 @media (min-width: 701px) { [data-design="kompass"] .tight .nav .label, [data-design="kompass"].tight .nav .label { display: inline; } }
 [data-design="kompass"] .hint { color: var(--muted); }
 

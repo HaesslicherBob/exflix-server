@@ -18,6 +18,11 @@ def test_kompass_ist_verdrahtet():
     assert all(l.startswith(('[data-design="kompass"]', 'html[data-design="kompass"]', "@media", "/*", " ", "}")) or not l.strip() for l in css.splitlines())
 
 
+def test_trailer_knopf_in_den_vorschlaegen():
+    src = (WEB / "kompass.js").read_text(encoding="utf-8")
+    assert 'import { trailerButton } from "./trailer.js"' in src and 'trailerButton(c.series_id || c.id' in src
+
+
 def test_mehrere_profile_regeln_im_code():
     src = (WEB / "kompass.js").read_text(encoding="utf-8")
     assert "p.pin" in src and "askPin(p, ask)" in src, "Profil mit PIN nur nach PIN-Eingabe"

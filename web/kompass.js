@@ -4,6 +4,7 @@
 import { api, asProfile, session } from "./api.js";
 import { button, drawer, h, picture, toast, waiting } from "./ui.js";
 import { focus, focusFirst } from "./nav.js";
+import { trailerButton } from "./trailer.js";
 import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesMood, reasons, score, tally, timeState } from "./kompass-logik.js";
 
 const KEY = "kino.kompass", LOOK = "kino.kompass.look";
@@ -154,13 +155,15 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
     const n = names();
     const cardFor = (x, big) => {
       const c = x.c, movie = c.type === "movie", episode = c.type === "episode";
+      const trailer = h("span", { class: "k-trailer" });   // Knopf erscheint, sobald klar ist, dass der Server Trailer anbietet
+      trailerButton(c.series_id || c.id, { bare: true, "data-key": "k-trailer-" + c.id }).then((b) => b && trailer.replaceWith(b)).catch(() => {});
       return h("article", { class: `k-card${big ? " big" : ""}` },
         picture(c.images.card || c.images.poster, big ? 800 : 480, c.title, "pic"),
         h("h3", {}, c.title), h("p", { class: "hint" }, (c.meta?.length ? c.meta.slice(0, 3) : [c.year]).filter(Boolean).join(" · ")),
         h("ul", { class: "k-why" }, (episode ? episodeReasons(c, cfg.time) : reasons(c, { listNames: x.on, unplayedForAll: x.all, names: n })).map((t) => h("li", {}, t))),
         h("div", { class: "buttons", "data-nav": "x" },
           button(episode ? "Weiterschauen" : movie ? "Starten" : "Ansehen", () => (movie || episode ? play(c.id) : open(c)), { primary: true, icon: "play", "data-key": "k-play-" + c.id, "data-autofocus": big }),
-          button("Details", () => open(c), { icon: "info", bare: true, "data-key": "k-info-" + c.id }),
+          button("Details", () => open(c), { icon: "info", bare: true, "data-key": "k-info-" + c.id }), trailer,
           button("Merken", async () => { try { await api.flag(c.id, "watchlist", true); toast("Auf Meine Liste gesetzt"); } catch (e) { toast(e.message); } }, { icon: "heart", bare: true, "data-key": "k-keep-" + c.id })));
     };
     const rest = times.filter((t) => t.rest_s != null);

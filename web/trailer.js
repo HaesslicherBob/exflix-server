@@ -31,13 +31,13 @@ function open(t, opener) {
 }
 
 // Liefert den Knopf (zunächst versteckt) oder nichts, wenn Trailer aus sind.
-export async function trailerButton(itemId) {
+export async function trailerButton(itemId, props = {}) {
   if ((await mode()) === "off") return null;
   const b = button("Trailer", async () => {
     b.disabled = true;
     try { open(await api.trailer(itemId), b); }
     catch (e) { toast(e.message); }
     finally { b.disabled = false; }
-  }, { icon: "trailer", "data-key": "trailer" });
+  }, { icon: "trailer", "data-key": "trailer", ...props });
   return b;
 }
