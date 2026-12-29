@@ -201,12 +201,26 @@ def build_router(lotse: Lotse) -> tuple[APIRouter, httpx.AsyncClient]:
         except Exception:
             raise HTTPException(502, "Medienlotse nicht erreichbar") from None
 
+    def live_slots() -> dict | None:
+        """Belegte Anbieter-Plätze, wie der Medienlotse sie selbst zählt (er fragt dafür keinen Anbieter). None, wenn er sie nicht nennt."""
+        try:
+            p = lotse.live_plaetze()
+            gesamt, belegt, hinter = int(p["gesamt"]), int(p["belegt"]), int(p.get("hintergrund") or 0)
+        except Exception:
+            return None
+        if gesamt <= 0:
+            return None
+        text = f"{belegt} von {gesamt} Plätzen belegt" if gesamt != 1 else ("Der Platz ist belegt" if belegt else "Der Platz ist frei")
+        if belegt and hinter:
+            text += f" ({hinter} davon Hintergrund, weicht der Wiedergabe)"
+        return {"used": belegt, "total": gesamt, "background": hinter, "free": max(0, gesamt - belegt), "text": text}
+
     @router.get("/live", summary="Live-TV: Sender und Kategorien")
     def live(profile_id: str) -> dict:
         live_profil(profile_id)
         d = live_liste(item_id(profile_id))
         # Logos kommen vom Anbieter; die Seite darf nur Bilder von sich selbst laden, also holt sie das Backend.
-        return {"categories": d["categories"], "time": time.time(),
+        return {"categories": d["categories"], "time": time.time(), "slots": live_slots(),
                 "channels": [{**{k: v for k, v in c.items() if k not in ("marke", "logo")}, "logo": f"/api/v1/live/{c['id']}/logo" if c["logo"] else None}
                              for c in d["channels"]]}
 

@@ -10,8 +10,8 @@ const gray = (id, title, sub, badge, onclick) => {
 };
 
 export function missingSection(seriesId, play) {
-  const seasonsBox = h("div"), epsBox = h("div"), ordersBox = h("div"), orderView = h("div");
-  const el = h("div", { class: "missing-part" }, epsBox, seasonsBox, ordersBox, orderView);
+  const seasonsBox = h("div"), epsBox = h("div"), extrasBox = h("div"), ordersBox = h("div"), orderView = h("div");
+  const el = h("div", { class: "missing-part" }, epsBox, seasonsBox, extrasBox, ordersBox, orderView);
   let data = null, season = null, openOrder = null;
 
   async function wish(x, episode) {
@@ -35,11 +35,16 @@ export function missingSection(seriesId, play) {
   };
 
   function draw() {
-    const eps = data.episodes.filter((e) => e.season === season);
+    const eps = data.episodes.filter((e) => e.season === season && e.season !== 0);
     epsBox.replaceChildren(...(eps.length ? [row("Fehlt noch in dieser Staffel", eps.map((e) =>
       gray(`m-${e.season}-${e.episode}`, `${e.episode}. ${e.title}`, [e.subtitle, e.overview].filter(Boolean).join(" · "), badge(e), onclick(e, e.episode))), "missing-row")] : []));
-    seasonsBox.replaceChildren(...(data.seasons.length ? [row("Staffeln, die fehlen", data.seasons.map((s) =>
+    const regular = data.seasons.filter((s) => !s.extras);
+    seasonsBox.replaceChildren(...(regular.length ? [row("Staffeln, die fehlen", regular.map((s) =>
       gray(`ms-${s.season}`, s.title, s.subtitle, badge(s), onclick(s, null))), "missing-row")] : []));
+    // Extras (Staffel 0) stehen für sich: eine fehlende Extras-Staffel und einzelne fehlende Extras
+    const extras = [...data.seasons.filter((s) => s.extras).map((s) => gray(`ms-${s.season}`, s.title, s.subtitle, badge(s), onclick(s, null))),
+      ...data.episodes.filter((e) => e.season === 0).map((e) => gray(`m-0-${e.episode}`, `${e.episode}. ${e.title}`, [e.subtitle, e.overview].filter(Boolean).join(" · "), badge(e), onclick(e, e.episode)))];
+    extrasBox.replaceChildren(...(extras.length ? [row("Extras, die fehlen", extras, "missing-row")] : []));
     ordersBox.replaceChildren(...(data.orders.length ? [h("div", { class: "seasons", "data-nav": "x", "data-block": true },
       h("span", { class: "muted", style: { alignSelf: "center" } }, "Andere Reihenfolge:"),
       ...data.orders.map((o) => button(o.title, () => showOrder(o.id), { "data-key": `o-${o.id}`, "aria-pressed": String(openOrder === o.id), title: o.subtitle })))] : []));

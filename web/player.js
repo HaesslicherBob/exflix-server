@@ -10,7 +10,7 @@ const STALL_ALT = 12;             // Sekunden Stocken, bis eine andere Quelle an
 const BUFFER_GOAL = 8;            // Sekunden Vorlauf, die als „Puffer voll“ gelten
 
 // ---- Einstellungen je Profil (auf diesem Gerät gespeichert) ----------------
-const DEFAULTS = { size: 100, color: "#ffffff", bg: 60, raise: 0, delay: 0, speed: 1, step: 0 };   // step 0 = Vorgabe des Servers
+const DEFAULTS = { size: 100, color: "#ffffff", bg: 60, raise: 0, delay: 0, speed: 1, step: 0, ask: 3, night: false };   // ask: nach so vielen Folgen ohne Eingabe „Schaust du noch?“ (0 = nie)   // step 0 = Vorgabe des Servers
 const CHOICES = {
   size: [70, 85, 100, 120, 150, 200],
   color: [["#ffffff", "Weiß"], ["#ffe14d", "Gelb"], ["#8fd8ff", "Hellblau"], ["#9dff9d", "Grün"]],
@@ -18,7 +18,13 @@ const CHOICES = {
   raise: [0, 5, 10, 15, 20, 30],
   speed: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
   step: [0, 5, 10, 15, 30, 60],
+  ask: [0, 2, 3, 4, 6],
+  night: [false, true],
 };
+const SLEEP_STEPS = [0, 15, 30, 45, 60, 90];   // Einschlaf-Timer in Minuten
+const ASK_WAIT = 30;                           // Sekunden, bis „Schaust du noch?“ von selbst beendet
+// Gilt über Folgen hinweg (jede Folge ist ein neuer Player): Folgen ohne Eingabe in Folge, Ende des Einschlaf-Timers
+const autoplay = { chain: 0, sleepEnd: 0 };
 const storeKey = () => `exflix.player.${session.profile?.id ?? ""}`;
 function loadSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(storeKey()) || "{}") }; } catch { return { ...DEFAULTS }; }
@@ -72,11 +78,32 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
       cue._raised = cfg.raise > 0;
     }
   }
+  // Nachtmodus: Web Audio, ein Kompressor drückt laute Stellen und hebt leise an (Dialoge verständlich, Action nicht zu laut). Gleiche Herkunft, also keine Sperre.
+  const night = { ctx: null };
+  function applyNight() {
+    try {
+      if (!cfg.night && !night.ctx) return;
+      if (!night.ctx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { cfg.night = false; return toast("Nachtmodus: dieser Browser kann das nicht"); }
+        night.ctx = new Ctx();
+        night.src = night.ctx.createMediaElementSource(video);
+        night.comp = night.ctx.createDynamicsCompressor();
+        night.comp.threshold.value = -42; night.comp.knee.value = 30; night.comp.ratio.value = 9; night.comp.attack.value = 0.004; night.comp.release.value = 0.3;
+        night.gain = night.ctx.createGain(); night.gain.gain.value = 1.8;   // etwa +5 dB, damit der Gesamtpegel nicht sinkt
+      }
+      for (const n of [night.src, night.comp, night.gain]) n.disconnect();
+      if (cfg.night) { night.src.connect(night.comp); night.comp.connect(night.gain); night.gain.connect(night.ctx.destination); }
+      else night.src.connect(night.ctx.destination);
+      if (night.ctx.state === "suspended") night.ctx.resume();
+    } catch { cfg.night = false; toast("Nachtmodus geht hier nicht"); }
+  }
   function applySpeed() { video.defaultPlaybackRate = video.playbackRate = cfg.speed; }
   function applyStepLabels() {
     const sec = Math.round(stepMs() / 1000);
     relabel(backStep, `${sec} Sekunden zurück`, "rewind"); relabel(fwdStep, `${sec} Sekunden vor`, "forward");
   }
+  let askTimer = null, sleepTimer = null;
   let info = null, hls = null, started = false, closed = false, resumeAt = 0, autoTimer = null, autoOff = false;
   let fails = 0, retryMax = 3, okFrom = 0, lastChoice = {};
   let patience = 0, tried = new Set(), versions = [], stallTimer = null, stallAt = 0, noticeTimer = null;
@@ -129,7 +156,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     busy("Wird geladen …");
     hintStart();
     attach();
-    applySpeed(); applyStepLabels();
+    applySpeed(); applyStepLabels(); if (cfg.night) applyNight();
     const preset = info.subtitle_tracks.find((t) => t.selected && t.url);   // Voreinstellung des Profils
     if (preset) showTrack(preset);
     draw();
@@ -241,7 +268,29 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   // „Nächste Folge“ per Knopf oder Taste (nicht die Automatik): Der Medienlotse lernt daraus, wann der Abspann beginnt.
   let nextPressed = false;
-  function goNext() { nextPressed = true; replace(info.next.id); }
+  function goNext() { nextPressed = true; autoplay.chain = 0; replace(info.next.id); }
+
+  // Automatischer Wechsel ohne Eingabe: nach `cfg.ask` Folgen in Folge oder nach dem Einschlaf-Timer erst nachfragen.
+  function advance() {
+    if (closed || !info?.next) return;
+    autoplay.chain += 1;
+    const asleep = autoplay.sleepEnd && Date.now() >= autoplay.sleepEnd;
+    if (asleep || (cfg.ask && autoplay.chain >= cfg.ask)) return stillWatching(asleep ? "Der Einschlaf-Timer ist abgelaufen." : `Es liefen ${autoplay.chain} Folgen ohne Eingabe.`);
+    toast("Nächste Folge"); replace(info.next.id);
+  }
+  function stillWatching(why, hasNext = !!info?.next) {
+    video.pause(); clearTimeout(autoTimer); autoTimer = null; clearInterval(askTimer);
+    let left = ASK_WAIT;
+    const note = h("p", { class: "muted" });
+    const tick = () => { note.textContent = `${why} Die Wiedergabe endet in ${left} s, wenn nichts gedrückt wird.`; };
+    tick();
+    askTimer = setInterval(() => { left -= 1; if (left <= 0) { clearInterval(askTimer); if (!closed) leave(); } else tick(); }, 1000);
+    overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "rgba(0,0,0,.88)" } }, h("h1", {}, "Schaust du noch?"), h("div", { style: { margin: "1rem 0 2rem" } }, note),
+      h("div", { class: "buttons", "data-nav": "x" },
+        button(hasNext ? "Weiter schauen" : "Weiterspielen", () => { clearInterval(askTimer); autoplay.chain = 0; autoplay.sleepEnd = 0; overlay.replaceChildren(); if (hasNext) { toast("Nächste Folge"); replace(info.next.id); } else { video.play(); focus(play); } }, { icon: "play", "data-autofocus": true }),
+        button("Beenden", () => { clearInterval(askTimer); leave(); }, { icon: "close" }))));
+    focusFirst();
+  }
 
   function report(event, last = false) {
     api.progress({ item_id: info.item_id, session_id: info.session_id, event, ...(event === "stop" && nextPressed ? { next_pressed: true } : {}),
@@ -343,9 +392,9 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   function nextAuto() {
     const wait = info?.outro?.auto_ms || 0;
     if (nextOverlay.hidden || !wait || autoOff) { if (nextOverlay.hidden) { clearTimeout(autoTimer); autoTimer = null; autoOff = false; } return; }
-    if (!autoTimer && !video.paused) autoTimer = setTimeout(() => { if (!closed && info?.next && !nextOverlay.hidden && !autoOff) { toast("Nächste Folge"); replace(info.next.id); } }, wait);
+    if (!autoTimer && !video.paused) autoTimer = setTimeout(() => { if (!closed && info?.next && !nextOverlay.hidden && !autoOff) advance(); }, wait);
   }
-  for (const type of ["keydown", "pointerdown"]) screen.addEventListener(type, () => { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; autoOff = true; } }, true);
+  for (const type of ["keydown", "pointerdown"]) screen.addEventListener(type, () => { autoplay.chain = 0; if (night.ctx?.state === "suspended") night.ctx.resume(); if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; autoOff = true; } }, true);
 
   function draw() {
     const at = target ?? position(), all = duration();
@@ -426,19 +475,28 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     const changed = (key) => {
       saveSettings(cfg);
       if (key === "speed") applySpeed();
+      if (key === "night") applyNight();
       if (key === "step") applyStepLabels();
       const t = video.querySelector("track")?.track;
       applyLook(); if (t) applyCues(t);
       settingsMenu(Number(document.activeElement?.dataset?.row ?? 0));
     };
     const name = (key, v) => key === "color" ? CHOICES.color.find((c) => c[0] === v)?.[1] ?? v : key === "size" ? `${v} %` : key === "bg" ? (v ? `${v} %` : "Aus")
-      : key === "raise" ? (v ? `${v} % höher` : "Unten") : key === "speed" ? `${String(v).replace(".", ",")}×` : v ? `${v} Sekunden` : `Vorgabe (${Math.round((info?.seek_step_ms ?? 10_000) / 1000)} s)`;
+      : key === "raise" ? (v ? `${v} % höher` : "Unten") : key === "speed" ? `${String(v).replace(".", ",")}×` : key === "ask" ? (v ? `nach ${v} Folgen ohne Eingabe` : "Nie") : key === "night" ? (v ? "An" : "Aus") : v ? `${v} Sekunden` : `Vorgabe (${Math.round((info?.seek_step_ms ?? 10_000) / 1000)} s)`;
     const row = (n, label, key) => button(`${label}: ${name(key, cfg[key])}`, () => cycle(key), { "data-row": n, "data-autofocus": n === keep });
     const rows = [row(0, "Tempo", "speed"), row(1, "Sprungweite", "step"),
       button(`Untertitel später (+0,5 s) – jetzt ${seconds(cfg.delay)}`, () => { cfg.delay += 500; changed("delay"); }, { "data-row": 2, "data-autofocus": keep === 2 }),
       button("Untertitel früher (−0,5 s)", () => { cfg.delay -= 500; changed("delay"); }, { "data-row": 3, "data-autofocus": keep === 3 }),
       row(4, "Untertitelgröße", "size"), row(5, "Untertitelfarbe", "color"), row(6, "Untertitelhintergrund", "bg"), row(7, "Untertitelhöhe", "raise"),
-      button("Alles zurücksetzen", () => { Object.assign(cfg, DEFAULTS); changed("step"); applySpeed(); }, { "data-row": 8, "data-autofocus": keep === 8 })];
+      row(8, "„Schaust du noch?“", "ask"), row(11, "Nachtmodus (leise Stellen lauter, laute leiser)", "night"),
+      button(`Einschlaf-Timer: ${autoplay.sleepEnd > Date.now() ? `noch ${Math.ceil((autoplay.sleepEnd - Date.now()) / 60000)} min` : "Aus"}`, () => {
+        const left = autoplay.sleepEnd > Date.now() ? (autoplay.sleepEnd - Date.now()) / 60000 : 0;
+        const next = SLEEP_STEPS.find((m) => m > Math.round(left)) ?? 0;   // 0 → 15 → 30 → … → 90 → aus
+        autoplay.sleepEnd = next ? Date.now() + next * 60000 : 0;
+        if (next) toast(`Wiedergabe hält in ${next} min an`);
+        settingsMenu(9);
+      }, { "data-row": 9, "data-autofocus": keep === 9 }),
+      button("Alles zurücksetzen", () => { Object.assign(cfg, DEFAULTS); autoplay.sleepEnd = 0; changed("step"); applySpeed(); applyNight(); }, { "data-row": 10, "data-autofocus": keep === 10 })];
     overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Untertitel und Tempo (gilt für dieses Profil)"), rows));
     focusFirst();
     show();
@@ -481,7 +539,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     viaServer = true; // Originaldatei fällt aus: über den Server, der auch andere Fassungen versucht
     load({ start_ms: Math.round(position()), ...(started ? { version_id: info.versions.find((v) => v.selected)?.id } : {}), client: { containers: ["none"] } });
   });
-  video.addEventListener("ended", () => { if (info?.next) { toast("Nächste Folge"); replace(info.next.id); } else leave(); });
+  video.addEventListener("ended", () => { if (info?.next) advance(); else leave(); });
   // Klick aufs Bild: Pause, Doppelklick: Vollbild. Die Leiste liegt über dem Video, zählt aber nur an freien Stellen.
   let clickTimer;
   const onPicture = (e) => e.target === video || ["DIV", "HEADER", "FOOTER"].includes(e.target.tagName) && e.target.closest(".osd");
@@ -539,13 +597,15 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
 
   return {
     screen,
-    open() { fails = 0; applyLook(); setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
+    open() { fails = 0; applyLook(); sleepTimer = setInterval(() => { if (!closed && autoplay.sleepEnd && Date.now() >= autoplay.sleepEnd && !video.paused && !overlay.querySelector(".center")) stillWatching("Der Einschlaf-Timer ist abgelaufen.", false); }, 5000); setRoot(screen); focusFirst(); load({ ...(restart ? { start_ms: 0 } : {}), ...(version ? { version_id: version } : {}) }); },
     close() {
       closed = true;
       window.removeEventListener("pagehide", onHide);
       for (const t of [hideTimer, seekTimer, waitTimer, clickTimer]) clearTimeout(t);
       clearInterval(stallTimer);
       clearInterval(noticeTimer);
+      clearInterval(askTimer); clearInterval(sleepTimer);
+      night.ctx?.close().catch(() => {});
       finish();
     },
   };

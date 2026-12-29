@@ -45,6 +45,9 @@ ZUSTAND = [{}]
 NEUE_PROFILE = []       # Profile, die der Medienlotse erst nach dem Start anlegt
 
 
+STARTSEITE = {"aus": [], "filter": []}
+
+
 class Medienlotse(BaseHTTPRequestHandler):
     """Kleiner Ersatz: Katalog, Profile, Nutzerdaten und Bilder."""
     schreib = []
@@ -91,6 +94,10 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"MKV!")
         if self.headers.get("Authorization") != "Bearer geheim":
             return self._json({"detail": "Kein Zugang"}, 401)
+        if self.path.startswith("/intern/profil/") and self.path.endswith("/startseite"):
+            return self._json(STARTSEITE)
+        if self.path == "/intern/plaetze":
+            return self._json({"gesamt": 3, "belegt": 2, "hintergrund": 1, "wiedergabe": 1})
         if self.path.split("?")[0] == "/intern/kanaele":
             return self._json({"kategorien": ["Sport", "Nachrichten"], "kanaele": [
                 {"id": 3, "nummer": 1, "name": "Tagesschau", "logo": f"http://{self.headers['Host']}/logo.png", "url": "http://192.168.1.110:8099/live/abc123.ts",
@@ -206,6 +213,10 @@ class Medienlotse(BaseHTTPRequestHandler):
             return self.wfile.write(b"WEBVTT")
         if "/fehlend" in self.path and self.path.startswith(f"/intern/serie/{S}/"):
             return self._json(FEHLEND)
+        if self.path.startswith(f"/intern/film/{M}/reihe"):
+            return self._json({"name": "Matrix-Reihe", "vorhanden": 1, "teile": [
+                {"tmdb": 604, "titel": "Reloaded", "jahr": 2003, "datum": "2003-05-15", "poster": "/r.jpg", "kommt": False, "beschreibung": "", "wunsch": {"id": 7, "status": "offen"}},
+                {"tmdb": 999, "titel": "Bald", "jahr": None, "datum": "", "poster": None, "kommt": True, "beschreibung": "", "wunsch": None}]})
         if self.path.startswith(f"/intern/serie/{S}/gruppe/"):
             return self._json(GRUPPE) if self.path.endswith("/g1") else self._json({"detail": "x"}, 404)
         self._json(katalog_antwort(self.path, KATALOG))
@@ -216,6 +227,9 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path.startswith("/intern/profil/") and self.path.endswith("/startseite"):
+            STARTSEITE.update(body)
+            return self._json(STARTSEITE)
         if self.path == "/intern/wuensche":
             Medienlotse.schreib.append((self.path, body))
             return self._json({"id": 5, "wuensche": WUENSCHE})
@@ -591,6 +605,7 @@ def test_live_tv(client):
     assert d["channels"][0] == {"id": "3", "number": 1, "name": "Tagesschau", "logo": "/api/v1/live/3/logo", "group": "DE", "categories": ["Nachrichten"], "archive_days": 3, "favorite": True,
                                   "now": {"title": "Tagesschau", "start": 100.0, "stop": 200.0}, "next": {"title": "Wetter", "start": 200.0, "stop": 300.0}}
     assert d["channels"][1]["now"] is None and abs(d["time"] - time.time()) < 5
+    assert d["slots"] == {"used": 2, "total": 3, "background": 1, "free": 1, "text": "2 von 3 Plätzen belegt (1 davon Hintergrund, weicht der Wiedergabe)"}
     e = client.get("/api/v1/live/3/epg", params={**q, "von": 50}).json()
     assert e["time"] == 150.0 and e["programmes"][0] == {"title": "Tagesschau", "start": 100.0, "stop": 200.0, "description": "Nachrichten", "has_image": False, "catchup": True}
     assert e["programmes"][1]["description"] is None and ("epg", "/intern/kanaele/3/epg?von=50.0") in BILDER
@@ -880,3 +895,36 @@ def test_abbruch_beim_senden_wird_nicht_als_serverfehler_protokolliert():
     assert f(satz(RuntimeError("Response content shorter than Content-Length")) ) is False
     assert f(satz(RuntimeError("Too little data for declared Content-Length"))) is False
     assert f(satz(RuntimeError("etwas anderes"))) is True and f(satz(None)) is True
+
+
+def test_fehlende_teile_der_filmreihe(client):
+    q = {"profile_id": U}
+    r = client.get(f"/api/v1/movies/{M}/collection", params=q).json()
+    assert r["name"] == "Matrix-Reihe" and r["available"] == 1
+    assert [(p["tmdb_id"], p["title"], p["subtitle"], p["upcoming"]) for p in r["parts"]] == [(604, "Reloaded", "2003", False), (999, "Bald", "noch ohne Termin", True)]
+    assert r["parts"][0]["wish"] == {"id": 7, "status": "offen", "status_text": "Wartet auf Freigabe"} and r["parts"][0]["image_path"] == "/r.jpg"
+    assert r["parts"][1]["wish"] is None
+
+
+def test_startseite_zeilen_ausblenden_und_filter_als_zeile(client):
+    q = {"profile_id": U}
+    STARTSEITE.update({"aus": [], "filter": []})
+    ids = [r["id"] for r in client.get("/api/v1/home", params=q).json()["rows"]]
+    assert ids
+    lay = client.get("/api/v1/home/layout", params=q).json()
+    assert [r["id"] for r in lay["rows"]] == ids and not any(r["hidden"] for r in lay["rows"])
+    lay = client.put("/api/v1/home/layout", json={**q, "hidden": [ids[0]]}).json()
+    assert [r["hidden"] for r in lay["rows"]][0] is True
+    assert ids[0] not in [r["id"] for r in client.get("/api/v1/home", params=q).json()["rows"]]
+    neu = client.post("/api/v1/home/filters", json={**q, "name": "Ungesehene Filme", "kind": "movies", "filters": ["status:unplayed"], "sort": "added"})
+    assert neu.status_code == 200
+    eigene = [r for r in neu.json()["rows"] if r["custom"]]
+    assert [(r["title"], r["kind"]) for r in eigene] == [("Ungesehene Filme", "movies")]
+    zeilen = client.get("/api/v1/home", params=q).json()["rows"]
+    assert eigene[0]["id"] in [r["id"] for r in zeilen]
+    assert client.post("/api/v1/home/filters", json={**q, "name": "x", "kind": "movies", "filters": ["nix:1"]}).status_code == 400
+    fid = eigene[0]["id"][2:]
+    weg = client.delete(f"/api/v1/home/filters/{fid}", params=q).json()
+    assert not [r for r in weg["rows"] if r["custom"]]
+    assert client.delete(f"/api/v1/home/filters/{fid}", params=q).status_code == 404
+    STARTSEITE.update({"aus": [], "filter": []})

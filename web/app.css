@@ -337,3 +337,9 @@ h2.note { font-size: 1.7rem; }
 .profiles .app-download { margin-top: 4rem; text-align: center; }
 .profiles .app-download[hidden] { display: none; }
 .profiles .app-download .hint { margin: .8rem auto 0; overflow-wrap: anywhere; }
+.live .slots { margin: .2rem 0 0; font-size: 1.05rem; }
+.live .slots.full { color: #f5b942; }
+.layout-rows { display: flex; flex-direction: column; gap: .6rem; padding: 1rem var(--safe-x); }
+.layout-row { display: flex; align-items: center; gap: 1rem; }
+.layout-row .t { flex: 1; font-size: 1.3rem; }
+.layout-row.off .t { opacity: .5; text-decoration: line-through; }

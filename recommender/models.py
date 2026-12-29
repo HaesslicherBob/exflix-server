@@ -100,6 +100,33 @@ class Home(BaseModel):
     rows: list[Row]
 
 
+class HomeLayoutRow(BaseModel):
+    id: str
+    title: str
+    hidden: bool = False
+    custom: bool = Field(False, description="Gespeicherter Filter (lässt sich löschen)")
+    kind: Kind | None = None
+
+
+class HomeLayout(BaseModel):
+    """Welche Zeilen der Startseite dieses Profil sieht: ausblendbar, dazu gespeicherte Filter als eigene Zeilen."""
+    profile_id: str
+    rows: list[HomeLayoutRow]
+
+
+class HomeLayoutRequest(BaseModel):
+    profile_id: str
+    hidden: list[str] = Field(max_length=40)
+
+
+class SavedFilterRequest(BaseModel):
+    profile_id: str
+    name: str = Field(min_length=1, max_length=40)
+    kind: Kind
+    filters: list[str] = Field(max_length=12)
+    sort: str = Field("added", max_length=20)
+
+
 class Browse(Home):
     """Themenseite „Filme“ oder „Serien“, auf Wunsch für ein Genre."""
     kind: Kind
@@ -357,6 +384,25 @@ class Missing(BaseModel):
     seasons: list[MissingSeason] = Field(default_factory=list, description="Ganze Staffeln, die fehlen")
     episodes: list[MissingEpisode] = Field(default_factory=list, description="Fehlende Folgen in vorhandenen Staffeln (und Extras)")
     orders: list[EpisodeOrderInfo] = Field(default_factory=list, description="Andere Folgenreihenfolgen (TMDB-Episodengruppen)")
+
+
+class CollectionPart(BaseModel):
+    tmdb_id: int
+    title: str
+    year: int | None = None
+    subtitle: str = ""
+    image: str | None = Field(None, description="Plakat; wie andere Bildpfade `&w=` anhängen")
+    image_path: str | None = Field(None, description="Beim Wünschen unverändert zurückgeben")
+    upcoming: bool = Field(False, description="Noch nicht erschienen: nicht wünschbar")
+    wish: MissingWish | None = None
+
+
+class Collection(BaseModel):
+    """Teile der Filmreihe eines Films, die nicht in der Bibliothek liegen (nur Anzeige und Wunsch, keine Suche bei Anbietern)."""
+    movie_id: str
+    name: str = ""
+    available: int = Field(0, description="Wie viele Teile der Reihe in der Bibliothek liegen")
+    parts: list[CollectionPart] = Field(default_factory=list)
 
 
 class MissingWishRequest(BaseModel):
