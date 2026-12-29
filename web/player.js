@@ -39,7 +39,7 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
   const versionBtn = button("Version", () => openMenu("version"), { icon: "versions", bare: true });
   const backStep = button("10 Sekunden zurück", () => jump(-1), { icon: "rewind", bare: true });
   const fwdStep = button("10 Sekunden vor", () => jump(1), { icon: "forward", bare: true });
-  const settingsBtn = button("Untertitel und Tempo", () => openMenu("settings"), { icon: "filter", bare: true });
+  const settingsBtn = button("Untertitel und Tempo", () => openMenu("settings"), { icon: "sliders", bare: true });
   const overlay = h("div");
   // Erscheint nur, solange das erkannte Intro läuft; sitzt über der Leiste, damit es auch bei ausgeblendeter Leiste erreichbar bleibt.
   const skipBtn = button("Intro überspringen", () => { if (info?.intro) { video.currentTime = info.intro.end_ms / 1000; skipBtn.hidden = true; } }, { icon: "next", primary: true, "data-skip": true });
@@ -434,12 +434,16 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     const name = (key, v) => key === "color" ? CHOICES.color.find((c) => c[0] === v)?.[1] ?? v : key === "size" ? `${v} %` : key === "bg" ? (v ? `${v} %` : "Aus")
       : key === "raise" ? (v ? `${v} % höher` : "Unten") : key === "speed" ? `${String(v).replace(".", ",")}×` : v ? `${v} Sekunden` : `Vorgabe (${Math.round((info?.seek_step_ms ?? 10_000) / 1000)} s)`;
     const row = (n, label, key) => button(`${label}: ${name(key, cfg[key])}`, () => cycle(key), { "data-row": n, "data-autofocus": n === keep });
-    const rows = [row(0, "Tempo", "speed"), row(1, "Sprungweite", "step"),
+    const sample = h("p", { class: "cue-sample", "aria-hidden": "true" }, h("span", { style: {
+      fontSize: `${(1.6 * cfg.size / 100).toFixed(2)}rem`, color: cfg.color, background: `rgba(0, 0, 0, ${cfg.bg / 100})` } }, "So sehen die Untertitel aus."));
+    const rows = [h("h3", {}, "Wiedergabe"), row(0, "Tempo", "speed"), row(1, "Sprungweite", "step"),
+      h("h3", {}, "Untertitel"), sample,
       button(`Untertitel später (+0,5 s) – jetzt ${seconds(cfg.delay)}`, () => { cfg.delay += 500; changed("delay"); }, { "data-row": 2, "data-autofocus": keep === 2 }),
       button("Untertitel früher (−0,5 s)", () => { cfg.delay -= 500; changed("delay"); }, { "data-row": 3, "data-autofocus": keep === 3 }),
-      row(4, "Untertitelgröße", "size"), row(5, "Untertitelfarbe", "color"), row(6, "Untertitelhintergrund", "bg"), row(7, "Untertitelhöhe", "raise"),
+      row(4, "Größe", "size"), row(5, "Farbe", "color"), row(6, "Hintergrund", "bg"), row(7, "Höhe", "raise"),
       button("Alles zurücksetzen", () => { Object.assign(cfg, DEFAULTS); changed("step"); applySpeed(); }, { "data-row": 8, "data-autofocus": keep === 8 })];
-    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Untertitel und Tempo (gilt für dieses Profil)"), rows));
+    overlay.replaceChildren(h("div", { class: "menu scroll", "data-modal": true, "data-nav": "y" }, h("h2", {}, "Einstellungen"),
+      h("p", { class: "muted" }, "Gilt für dieses Profil auf diesem Gerät."), rows));
     focusFirst();
     show();
   }

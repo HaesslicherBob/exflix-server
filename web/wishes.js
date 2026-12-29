@@ -36,7 +36,7 @@ export function wishScreen(navBar, open) {
     } catch (e) { if (mineNo === no) note.textContent = e.message; }
   }
 
-  const input = h("input", { type: "search", placeholder: "Titel suchen, den du gern hättest", "aria-label": "Titel für die Wunschliste suchen", autocomplete: "off",
+  const input = h("input", { type: "search", placeholder: "Wunschtitel suchen", "aria-label": "Titel für die Wunschliste suchen", autocomplete: "off",
     "data-autofocus": true, "data-key": "q", oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => run(e.target.value), 450); } });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(timer); run(input.value); } });
   const el = h("section", { class: "screen search scroll" }, navBar("wishes"),

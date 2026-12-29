@@ -30,6 +30,7 @@ const PATHS = {
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>',
   sort: '<path d="M8 4.5v15M8 19.5l-3.5-3.5M8 19.5l3.5-3.5M16 19.5v-15M16 4.5L12.5 8M16 4.5L19.5 8"/>',
   filter: '<path d="M4 5h16l-6.2 7.5V19l-3.6-2v-4.5z"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   tracks: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6.5 11.5h4M13 11.5h4.5M6.5 15h7M16 15h1.5"/>',
   versions: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.2l8.5 4.5 8.5-4.5"/>',
   full: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
