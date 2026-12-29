@@ -1,6 +1,6 @@
 // Reine Regeln für „Kompass“ (ohne Bildschirm, mit node testbar): Auswahl, Punkte, Begründungen.
 export const WHO_TIME = [["kurz", "unter 30 Min.", 30], ["mittel", "ca. 90 Min.", 100], ["lang", "Abendfüllend", 0], ["egal", "egal", 0]];
-export const KINDS = [["film", "Film"], ["serie", "Serie"], ["egal", "egal"]];
+export const KINDS = [["film", "Film"], ["serie", "Serie"], ["weiter", "Serienabend"], ["egal", "egal"]];
 // Stimmung: Namen von Genres (Teiltreffer, Groß/Klein egal) und eine Jahresgrenze
 export const MOODS = [
   { id: "locker", label: "Locker", genres: ["komödie", "familie", "animation", "romant", "abenteuer"] },
@@ -14,7 +14,7 @@ export const DEFAULTS = { time: "mittel", kind: "film", mood: "egal" };
 /** Passt die Laufzeit (ms)? `rest_s` ist die kleinste Restzeit der gewählten Profile (null = keine Grenze). Serien: Länge der Folgen unbekannt, sie gelten als passend. */
 export function fitsTime(card, time, restS) {
   const min = card.runtime_ms ? card.runtime_ms / 60000 : null;
-  if (card.type === "series") return true;
+  if (card.type === "series" || card.type === "episode") return true;
   if (restS != null && min != null && min * 60 > restS) return false;
   if (min == null) return true;
   if (time === "kurz") return min <= 35;
@@ -50,3 +50,25 @@ export function timeState(list) {
 }
 /** Helligkeit: "dunkel" | "hell" | "auto" (hell zwischen 8 und 17 Uhr). */
 export const lookFor = (setting, hour) => (setting === "hell" ? "hell" : setting === "auto" && hour >= 8 && hour < 17 ? "hell" : "dunkel");
+
+// ---- Serienabend: wie viele Folgen passen in die gewählte Zeit? ----
+const BUDGET = { kurz: 30, mittel: 90, lang: 150 };
+export function episodesFit(card, time) {
+  const budget = BUDGET[time], min = card.runtime_ms ? card.runtime_ms / 60000 : null;
+  return budget && min ? Math.max(1, Math.floor(budget / min)) : null;
+}
+export const episodeReasons = (card, time) => [
+  [card.subtitle, card.progress_text].filter(Boolean).join(" · "),
+  episodesFit(card, time) ? `Zeit für ${episodesFit(card, time)} ${episodesFit(card, time) === 1 ? "Folge" : "Folgen"}` : null,
+].filter(Boolean);
+
+// ---- Abend-Assistent: letzte Wahl je Profil und Wochentag ----
+export const dayKey = (profileId, weekday) => `${profileId}:${weekday}`;
+export const choiceText = (c) => [KINDS.find((k) => k[0] === c.kind)?.[1], WHO_TIME.find((t) => t[0] === c.time)?.[1], MOODS.find((m) => m.id === c.mood)?.label].filter(Boolean).join(" · ");
+
+// ---- Abstimmung reihum: Stimmen sind Titel-Kennungen, `order` die Rangfolge der Vorschläge (bei Gleichstand gewinnt der bessere) ----
+export function tally(votes, order) {
+  const count = new Map();
+  votes.forEach((v) => count.set(v, (count.get(v) || 0) + 1));
+  return [...order].sort((a, b) => (count.get(b) || 0) - (count.get(a) || 0) || order.indexOf(a) - order.indexOf(b))[0];
+}

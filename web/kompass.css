@@ -66,13 +66,20 @@ html[data-design="kompass"][data-look="hell"] {
 @media (min-width: 701px) { [data-design="kompass"] .tight .nav .label, [data-design="kompass"].tight .nav .label { display: inline; } }
 [data-design="kompass"] .hint { color: var(--muted); }
 
+[data-design="kompass"] .k-vote { display: block; width: 100%; padding: 1.4rem; border-radius: 2rem; background: var(--surface); }
+[data-design="kompass"] .k-vote .pic { display: block; position: relative; height: 18rem; border-radius: 1.2rem; overflow: hidden; background: var(--surface-2); }
+[data-design="kompass"] .k-vote .pic img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+[data-design="kompass"] .k-vote .name { display: block; margin-top: .9rem; font-family: Georgia, serif; font-size: 2.2rem; white-space: normal; color: var(--text); }
+[data-design="kompass"] .k-vote:focus-visible { outline: .3rem solid var(--accent); outline-offset: .3rem; }
+[data-design="kompass"] .k-cards.vote { grid-template-columns: repeat(3, 1fr); }
+
 @media (max-width: 700px) {
   [data-design="kompass"] .kompass .k-body { padding: 2.4rem var(--safe-x) 2rem; }
   [data-design="kompass"] .kompass h1 { font-size: 3.4rem; }
   [data-design="kompass"] .kompass h2 { margin: 1.8rem 0 .8rem; font-size: 1.1rem; }
   [data-design="kompass"] .k-chips { gap: .6rem; }
   [data-design="kompass"] .k-chips .btn { min-height: 3.4rem; padding: 0 1.2rem; font-size: 1.3rem; }
-  [data-design="kompass"] .k-cards { grid-template-columns: 1fr; gap: 1.4rem; }
+  [data-design="kompass"] .k-cards, [data-design="kompass"] .k-cards.vote { grid-template-columns: 1fr; gap: 1.4rem; }
   [data-design="kompass"] .k-card.big .pic, [data-design="kompass"] .k-card .pic { height: 18rem; }
   [data-design="kompass"] .nav { background: var(--surface); border-top-color: var(--surface-2); }
   [data-design="kompass"] .nav .btn { background: none; border: 0; border-radius: .6rem; }
