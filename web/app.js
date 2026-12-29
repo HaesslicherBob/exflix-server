@@ -7,6 +7,7 @@ import { missingSection } from "./missing.js";
 import { collectionRow } from "./collection.js";
 import { wishScreen } from "./wishes.js";
 import { layoutScreen } from "./layout.js";
+import { applyDesign, design, designButton } from "./design.js";
 import { liveScreen, livePlayer } from "./live.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
@@ -129,7 +130,8 @@ async function showProfiles(fresh) {
     h("div", { class: "list", "data-nav": "x" }, list.map((p) => h("button", {
       type: "button", class: "profile", "data-autofocus": p.id === session.profile?.id, onclick: () => (p.pin && p.id !== session.profile?.id ? askPin(p) : choose(p)) },
       h("span", { style: { background: p.color } }, p.avatar ? h("img", { src: p.avatar, alt: "" }) : p.initial), p.name))),
-    h("div", { class: "app-download", id: "app-download", "data-nav": "x", hidden: true })));
+    h("div", { class: "app-download", id: "app-download", "data-nav": "x", hidden: true }),
+    h("div", { class: "buttons", "data-nav": "x", style: { marginTop: "2rem" } }, designButton())));
   focusFirst();
   appDownload();
 }
@@ -176,11 +178,30 @@ function choose(p) {
 }
 
 // ---- Gemeinsames ------------------------------------------------------------
-const navBar = (active) => h("nav", { class: "nav", "data-nav": "x" }, h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t))),
-  [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-    ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]].map(([id, text, hash, icon]) => button(text, () => { if (location.hash !== hash) go(hash); },
-    { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id) })),
-  button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
+const NAV = [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
+  ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]];
+const navButton = (active, [id, text, hash, icon], extra = {}) => button(text, () => { if (location.hash !== hash) go(hash); },
+  { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id), ...extra });
+const brand = () => h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t)));
+// Abendlicht: die fünf häufigsten Ziele in der Pille, Suche als Symbol, alles Übrige hinter „Mehr“.
+function moreMenu(trigger, active) {
+  const to = (hash) => () => { dr.close(); if (location.hash !== hash) go(hash); };
+  const dr = drawer(current.el, "Mehr", [], trigger);
+  const entry = (text, fn, icon, key) => button(text, fn, { icon, "data-key": key });
+  dr.show("Mehr", [
+    ...NAV.filter(([id]) => ["history", "wishes"].includes(id)).map(([id, text, hash, icon]) => entry(text, to(hash), icon, "more-" + id)),
+    entry("Startseite anpassen", to("#/startseite"), "filter", "more-layout"),
+    entry("Profil wechseln", to("#/profil"), "user", "more-profile"),
+    designButton(), entry("Vollbild ein/aus", () => { dr.close(); fullscreen.toggle(); }, "full", "more-fullscreen")]);
+}
+const navBar = (active) => design() === "abendlicht"
+  ? h("nav", { class: "nav", "data-nav": "x" }, brand(),
+    h("div", { class: "pill" }, NAV.filter(([id]) => ["home", "movies", "series", "live", "favorites"].includes(id)).map((n) => navButton(active, n))),
+    navButton(active, NAV.find(([id]) => id === "search"), { bare: true }),
+    button("Mehr", (e) => moreMenu(e.currentTarget, active), { icon: "more", bare: true, "data-key": "nav-more" }),
+    button((session.profile.name || "?").trim().charAt(0).toUpperCase(), () => go("#/profil"), { "data-avatar": true, style: { background: session.profile.color || "" }, "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }))
+  : h("nav", { class: "nav", "data-nav": "x" }, brand(), NAV.map((n) => navButton(active, n)),
+    button(session.profile.name, () => go("#/profil"), { icon: "user", "data-key": "nav-profile", "aria-label": `Profil wechseln, aktuell ${session.profile.name}` }), fullscreen.button());
 // Folgen (z. B. „Weiterschauen“) öffnen ihre Serie mit dieser Folge vorgewählt, samt Wiedergabeposition.
 const open = (c) => go(c.type === "episode" && c.series_id ? `#/titel/${c.series_id}?episode=${c.id}` : `#/titel/${c.id}`);
 const play = (id, restart, version) => {
@@ -283,7 +304,7 @@ function buildStart(slot, data) {
   const fill = (d) => {
     rows.replaceChildren(...(d.genres?.length ? [chips(slot, d)] : []), ...(d.message || d.rows.length ? (d.message ? [h("h2", { class: "note" }, d.message)] : [])
       : [h("h2", { class: "note" }, "Hier gibt es noch nichts zu sehen."), h("p", { class: "hint note" }, "Für Kinderprofile gibt der Administrator Titel im Medienlotsen frei.")]), ...d.rows.map((r) => row(r.title, r.items.map((c) =>
-      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })))), slot === "home" ? h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, button("Startseite anpassen", () => go("#/startseite"), { icon: "filter", "data-key": "layout" })) : "", h("div", { class: "end" }));
+      card(c, { onclick: () => open(c), onfocus: () => follow(c), onmenu: r.id === "weiterschauen" ? hideFromContinue : r.id === "empfohlen" ? hideFromRecommended : null })), "row-" + r.id)), slot === "home" ? h("div", { class: "buttons", "data-nav": "x", style: { padding: "1rem var(--safe-x)" } }, button("Startseite anpassen", () => go("#/startseite"), { icon: "filter", "data-key": "layout" })) : "", h("div", { class: "end" }));
   };
   setHero(data.hero);
   fill(data);
@@ -629,5 +650,6 @@ window.addEventListener("resize", applyZoom);
 applyZoom();
 
 // ---- Los --------------------------------------------------------------------
+applyDesign();
 try { session.profile = JSON.parse(localStorage.getItem("kino.profil")); } catch { /* Profilauswahl zeigen */ }
 render();
