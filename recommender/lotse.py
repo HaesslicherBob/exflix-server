@@ -1058,6 +1058,23 @@ class Lotse:
         self._hls[sitzung] = r["sitzung"]
         return {"MediaSources": [{**q, "SupportsDirectPlay": False, "TranscodingUrl": f"/hls?sid={r['sitzung']}"}], "PlaySessionId": sitzung}
 
+    def analyse_nachladen(self, quelle: dict) -> bool:
+        """Fassung ohne Analyse im zwischengespeicherten Katalog: Dauer und Spuren frisch vom Medienlotsen holen (der Katalog-Stand
+        zählt Analysen nur je 500, ein eben analysierter Titel hätte sonst im Player weder Gesamtdauer noch Tonspuren). Ändert `quelle`."""
+        if quelle.get("RunTimeTicks") or quelle.get("MediaStreams") or not (quelle.get("Lotse") or {}).get("marke"):
+            return False
+        try:
+            a = (self._fetch(f"/intern/analyse/{quelle['Lotse']['marke']}") or {}).get("analyse")
+        except Exception:  # noqa: BLE001 - älterer Medienlotse oder kurz weg: dann wie bisher
+            return False
+        if not a:
+            return False
+        quelle.update({"Bitrate": a.get("bitrate"), "RunTimeTicks": _ticks(sekunden=a.get("dauer")), "MediaStreams": _streams(a)})
+        ton = [s for s in quelle["MediaStreams"] if s["Type"] == "Audio"]
+        if ton:
+            quelle["DefaultAudioStreamIndex"] = next((s["Index"] for s in ton if s["IsDefault"]), ton[0]["Index"])
+        return True
+
     def zustand(self, item_id: str, version: str | None = None) -> dict:
         """Was beim Laden der Fassung gerade los ist (Tempo, Anbieterwechsel, Ausfall) laut Medienlotse."""
         q = self.quelle(item_id, version)

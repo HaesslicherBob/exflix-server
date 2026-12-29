@@ -221,6 +221,13 @@ def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | 
 
     device = f"kino-{uuid.uuid4().hex[:12]}"
     versions = distinct_sources(item.get("MediaSources") or [])
+    nachladen = getattr(jf, "analyse_nachladen", None)
+    if nachladen:      # eben erst analysierte Fassung: Dauer und Spuren frisch holen (nur die gewünschte bzw. erste)
+        wanted = norm_id(req.version_id) if req.version_id else None
+        for v in versions:
+            if not wanted or norm_id(v["Id"]) == wanted:
+                nachladen(v)
+                break
     offline = availability.offline_ids(iid, versions) if availability else set()
     if req.version_id and norm_id(req.version_id) in offline:
         raise Unavailable(f"Diese Fassung ist gerade nicht verfügbar: {OFFLINE_NOTE}. Wähle eine andere Fassung.")

@@ -514,3 +514,22 @@ def test_profilbild_ohne_katalogaenderung_sichtbar():
     assert lotse.users()[0]["PrimaryImageTag"] is None       # innerhalb von 10 s noch die gemerkte Liste
     zeit[0] += 11
     assert lotse.users()[0]["PrimaryImageTag"] == "u123"     # Stand unverändert, Bild trotzdem da
+
+
+def test_analyse_nachladen_ergaenzt_dauer_und_spuren(monkeypatch):
+    """Eben erst analysierte Fassung: Der Katalog-Stand zählt Analysen nur grob, also holt das Abspielen sie frisch."""
+    from recommender.lotse import Lotse
+    lotse = Lotse("http://127.0.0.1:1", "t")
+    gerufen = []
+
+    def fetch(pfad, *a, **k):
+        gerufen.append(pfad)
+        return {"analyse": ANALYSE}
+    monkeypatch.setattr(lotse, "_fetch", fetch)
+    q = {"Id": "c" * 32, "RunTimeTicks": None, "MediaStreams": [], "Lotse": {"marke": "m" * 32, "online": True}}
+    assert lotse.analyse_nachladen(q) is True
+    assert q["RunTimeTicks"] and any(s["Type"] == "Audio" for s in q["MediaStreams"]) and "DefaultAudioStreamIndex" in q
+    assert gerufen == [f"/intern/analyse/{'m' * 32}"]
+    assert lotse.analyse_nachladen(q) is False and len(gerufen) == 1, "schon bekannt: keine Anfrage"
+    monkeypatch.setattr(lotse, "_fetch", lambda *a, **k: (_ for _ in ()).throw(OSError("weg")))
+    assert lotse.analyse_nachladen({"Lotse": {"marke": "x"}}) is False, "Medienlotse nicht erreichbar: wie bisher weiterspielen"
