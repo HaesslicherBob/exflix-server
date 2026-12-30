@@ -117,6 +117,25 @@ class Service:
                 self.raw[uid] = {**self.raw[uid], **{norm_id(i["Id"]): i for i in items}}
             self.homes[uid] = home.model_copy(update={"rows": rows})
 
+    def refresh_taste(self, uid: str) -> None:
+        """Die Zeile „Für dich“ nach einer neuen Antwort sofort aus dem Geschmack neu rechnen (ohne alles neu zu laden)."""
+        plan = self.rec.geschmack_zeile(uid, set(), f"{uid}{_now()}")
+        with self._lock:
+            home = self.homes.get(uid)
+        if not plan or not home:
+            return
+        raw = self.jf.items_by_ids(uid, plan.ids)
+        items = [card(it) for it in distinct([raw[i] for i in plan.ids if i in raw])][:ROW_LENGTH]
+        if len(items) < 6:
+            return
+        with self._lock:
+            home = self.homes.get(uid)
+            if not home:
+                return
+            rows = [Row(id="fuer_dich", title=plan.title, items=items) if r.id == "fuer_dich" else r for r in home.rows]
+            self.raw[uid] = {**self.raw[uid], **raw}
+            self.homes[uid] = home.model_copy(update={"rows": rows})
+
     def mark(self, uid: str, item_id: str, **flags: bool) -> None:
         """Gemerkte Karten sofort anpassen, ohne alles neu zu laden."""
         self.library.mark(uid, item_id, flags)

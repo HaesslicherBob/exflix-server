@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import threading
 import time
 import urllib.error
@@ -17,7 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config, models as m
+from . import __version__, config, models as m, taste
 from .index import Index
 from .backend import BackendError, item_id, norm_id
 from .appupdate import build_router as build_update_router
@@ -768,6 +769,129 @@ def create_app(jf: Lotse, index: Index, tmdb: Tmdb, refresh_interval: int = 600,
         need("Empfehlungen")
         jf.empfehlung_weg(user_id(profile_id), item_id(id))
         return m.ContinueHidden()
+
+    # ---- Geschmack: Wischen, Zweiervergleich, Bewertung (nur Medienlotse) ----
+
+    def need_taste() -> None:
+        if not getattr(jf, "hat_geschmack", False):
+            raise NichtUmgesetzt("Der Geschmack lässt sich nur mit dem Medienlotsen lernen")
+
+    def taste_state(uid: str, with_rate: bool = False) -> m.TasteState:
+        modell = jf.geschmack_modell(uid)
+        text = ("Noch zu wenig Antworten für gute Vorschläge." if not modell.bereit else
+                "Die Startseite richtet sich nach deinem Geschmack." if modell.n >= 12 else "Die Vorschläge werden schon besser.")
+        d = taste.beschreibung(modell)
+        rate: list[m.Card] = []
+        if with_rate:
+            ids = [u["titel"] for u in jf.geschmack_roh(uid)["unbewertet"][:6]]
+            got = jf.items_by_ids(uid, ids) if ids else {}
+            rate = [card(got[i]) for i in ids if i in got]
+        return m.TasteState(known=modell.n, ready=modell.bereit, left=max(0, taste.BEREIT - modell.n), likes=d["mag"], dislikes=d["mag_nicht"],
+                            decades=d["jahrzehnte"], text=text, to_rate=rate)
+
+    def taste_cards(uid: str, ids: list[str]) -> list[m.Card]:
+        got = jf.items_by_ids(uid, ids) if ids else {}
+        return [card(got[i]) for i in ids if i in got]
+
+    def split_ids(text: str) -> set[str]:
+        return {item_id(x) for x in text.split(",") if x.strip()}
+
+    def taste_changed(uid: str) -> None:
+        try:
+            svc.refresh_taste(uid)
+        except Exception as e:      # die Antwort ist gespeichert; die Startseite zieht beim nächsten Erneuern nach
+            logging.getLogger("uvicorn.error").warning("Geschmack: Startseite nicht erneuert: %s", type(e).__name__)
+
+    TASTE_ANSWERS = {"love": 2, "like": 1, "dislike": -1, "never": -2}
+
+    @v1.get("/taste", tags=["Geschmack"], summary="Was das System über den Geschmack weiß (mit `to_rate`: zu Ende gesehen, noch ohne Urteil)")
+    def taste_summary(profile_id: str) -> m.TasteState:
+        need_taste()
+        return taste_state(user_id(profile_id), with_rate=True)
+
+    @v1.get("/taste/swipe", tags=["Geschmack"], summary="Nächste Karten zum Wischen (Interessiert mich / Kein Interesse), nach dem bisherigen Geschmack, noch Unbekanntes bevorzugt")
+    def taste_swipe(profile_id: str, kind: Literal["all", "movies", "series"] = "all", count: int = Query(6, ge=1, le=20),
+                    exclude: str = Query("", description="Kennungen, die gerade schon gezeigt wurden (kommagetrennt)")) -> m.TasteCards:
+        need_taste()
+        uid = user_id(profile_id)
+        modell = jf.geschmack_modell(uid)
+        schon = split_ids(exclude) | jf.angespielte_titel(uid)
+        picks = taste.wische(modell, jf.sichtbare_titel(uid), kind, count, schon, random.Random())
+        items = taste_cards(uid, [t["Id"] for t in picks])
+        return m.TasteCards(items=items, state=taste_state(uid), message=None if items else "Das war alles: zu diesen Titeln gibt es nichts Neues zu entscheiden.")
+
+    @v1.get("/taste/duel", tags=["Geschmack"], summary="Zwei Titel mit Beschreibung: welcher weckt mehr Interesse?")
+    def taste_duel(profile_id: str, kind: Literal["all", "movies", "series"] = "all",
+                   exclude: str = Query("", description="Kennungen, die gerade schon gezeigt wurden (kommagetrennt)")) -> m.TasteDuel:
+        need_taste()
+        uid = user_id(profile_id)
+        modell = jf.geschmack_modell(uid)
+        schon = split_ids(exclude) | jf.angespielte_titel(uid)
+        paar = taste.duell(modell, jf.sichtbare_titel(uid), kind, schon, random.Random())
+        if not paar:
+            return m.TasteDuel(state=taste_state(uid), message="Das war alles: zu diesen Titeln gibt es nichts Neues zu entscheiden.")
+        a, b = taste_cards(uid, [paar[0]["Id"], paar[1]["Id"]])
+        return m.TasteDuel(a=a, b=b, state=taste_state(uid))
+
+    @v1.post("/taste/answer", tags=["Geschmack"], summary="Urteil zu einem Titel speichern (Wischen, Bewertung nach dem Film, Knopf im Detail)")
+    def taste_answer(body: m.TasteAnswer) -> m.TasteState:
+        need_taste()
+        uid, iid = user_id(body.profile_id), item_id(body.id)
+        try:
+            jf.urteil_setzen(uid, iid, TASTE_ANSWERS[body.answer], body.source)
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                raise HTTPException(404, "Titel unbekannt") from None
+            raise
+        taste_changed(uid)
+        return taste_state(uid, with_rate=body.source == "bewertung")
+
+    @v1.post("/taste/duel", tags=["Geschmack"], summary="Zweiervergleich auswerten: der Gewählte zählt als „Interessiert mich“, der andere schwächer als „Kein Interesse“")
+    def taste_duel_answer(body: m.TasteDuelAnswer) -> m.TasteState:
+        need_taste()
+        uid, a, b = user_id(body.profile_id), item_id(body.a), item_id(body.b)
+        if a == b:
+            raise HTTPException(400, "Zwei verschiedene Titel")
+        urteile = {"a": (1, -1), "b": (-1, 1), "both": (1, 1), "none": (-1, -1)}[body.pick]
+        try:
+            for iid, u in zip((a, b), urteile):
+                jf.urteil_setzen(uid, iid, u, "duell")
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404):
+                raise HTTPException(404, "Titel unbekannt") from None
+            raise
+        taste_changed(uid)
+        return taste_state(uid)
+
+    @v1.post("/taste/scores", tags=["Geschmack"], summary="Wie gut passen diese Titel zum Geschmack (-1 bis +1)? Für Vorschläge, die den Geschmack mitzählen (z. B. Kompass)")
+    def taste_scores(body: m.TasteScores) -> m.TasteScoreResult:
+        need_taste()
+        uid = user_id(body.profile_id)
+        modell = jf.geschmack_modell(uid)
+        if not modell.bereit:
+            return m.TasteScoreResult(ready=False, scores={})
+        out = {}
+        for i in body.ids:
+            it = jf._items.get(i)
+            if it is not None:
+                out[i] = round(max(-1.0, min(1.0, modell.wert(it))), 3)
+        return m.TasteScoreResult(ready=True, scores=out)
+
+    @v1.delete("/taste", tags=["Geschmack"], summary="Den gelernten Geschmack dieses Profils vergessen (alle Urteile; das Sehverhalten bleibt)")
+    def taste_forget_all(profile_id: str) -> m.TasteState:
+        need_taste()
+        uid = user_id(profile_id)
+        jf.geschmack_vergessen(uid)
+        taste_changed(uid)
+        return taste_state(uid)
+
+    @v1.delete("/taste/{id}", tags=["Geschmack"], summary="Das Urteil zu einem Titel zurücknehmen")
+    def taste_forget(id: str, profile_id: str) -> m.TasteState:
+        need_taste()
+        uid = user_id(profile_id)
+        jf.geschmack_vergessen(uid, item_id(id))
+        taste_changed(uid)
+        return taste_state(uid)
 
     @v1.get("/library/{kind}/surprise", tags=["Filme und Serien"],
             summary="Überrasch mich: ein zufälliger Titel mit den gewählten Filtern, bevorzugt ungesehen (404 mit Hinweis, wenn nichts passt)")

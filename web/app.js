@@ -10,6 +10,7 @@ import { layoutScreen } from "./layout.js";
 import { applyDesign, current as design_, design, designButton, registerDesign } from "./design.js";
 import { liveScreen, livePlayer } from "./live.js";
 import { applyKompassLook, kompassStart, lookButton } from "./kompass.js";
+import { discoverScreen } from "./entdecken.js";
 import { backButton, button, card, drawer, fullscreen, h, meta, person, poster, relabel, row, sized, title, toast, waiting } from "./ui.js";
 
 const HERO_DELAY = 400;
@@ -81,6 +82,7 @@ async function render() {
     if (page === "live" && id) return showLivePlayer(id);
     if (page === "live") return await showLive();
     if (page === "wuensche") return await showWishes();
+    if (page === "entdecken") return await discoverScreen({ fresh, mount, navBar, open, refocus });
     if (page === "startseite") return await showLayout();
     if (page === "verlauf") return await showHistory(fresh);
     if (page === "favoriten") return await showFavorites(fresh);
@@ -181,7 +183,7 @@ function choose(p) {
 
 // ---- Gemeinsames ------------------------------------------------------------
 const NAV = [["home", "Start", "#/", "home"], ["movies", "Filme", "#/filme", "film"], ["series", "Serien", "#/serien", "tv"],
-  ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["search", "Suche", "#/suche", "search"]];
+  ["favorites", "Meine Liste", "#/favoriten", "heart"], ["live", "Live-TV", "#/live", "live"], ["history", "Verlauf", "#/verlauf", "clock"], ["wishes", "Wünsche", "#/wuensche", "gift"], ["discover", "Entdecken", "#/entdecken", "dice"], ["search", "Suche", "#/suche", "search"]];
 const navButton = (active, [id, text, hash, icon], extra = {}) => button(text, () => { if (location.hash !== hash) go(hash); },
   { icon, title: text, "data-home": id === "home", "data-key": "nav-" + id, "aria-pressed": String(active === id), ...extra });
 const brand = () => h("span", { class: "brand" }, document.title.split(/(ex)/i).map((t) => (/^ex$/i.test(t) ? h("b", {}, t) : t)));
@@ -191,7 +193,7 @@ function moreMenu(trigger, active) {
   const dr = drawer(current.el, "Mehr", [], trigger);
   const entry = (text, fn, icon, key) => button(text, fn, { icon, "data-key": key });
   dr.show("Mehr", [
-    ...NAV.filter(([id]) => ["history", "wishes"].includes(id)).map(([id, text, hash, icon]) => entry(text, to(hash), icon, "more-" + id)),
+    ...NAV.filter(([id]) => ["history", "wishes", "discover"].includes(id)).map(([id, text, hash, icon]) => entry(text, to(hash), icon, "more-" + id)),
     entry("Startseite anpassen", to("#/startseite"), "filter", "more-layout"),
     entry("Profil wechseln", to("#/profil"), "user", "more-profile"),
     ...(design() === "kompass" ? [entry("Alle Reihen (Katalog)", to("#/alles"), "grid", "more-catalog"), lookButton()] : []),

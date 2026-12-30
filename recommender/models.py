@@ -244,6 +244,56 @@ class RecommendResult(BaseModel):
     message: str = Field(description="Bestätigung, fertig formatiert")
 
 
+class TasteState(BaseModel):
+    """Was das System über den Geschmack weiß, nach einer Antwort oder auf Abruf."""
+    ok: bool = True
+    known: int = Field(0, description="So viele Titel kennt das System (Urteile und Sehverhalten)")
+    ready: bool = Field(False, description="Ab hier richtet sich die Startseite nach dem Geschmack")
+    left: int = Field(0, description="Noch so viele Antworten bis `ready`")
+    likes: list[str] = Field(default_factory=list, description="Genres, die gut ankommen")
+    dislikes: list[str] = Field(default_factory=list, description="Genres, die schlecht ankommen")
+    decades: list[str] = Field(default_factory=list, description='bevorzugte Jahrzehnte, z. B. "1990er"')
+    text: str = ""
+    to_rate: list[Card] = Field(default_factory=list, description="Zu Ende gesehen, noch ohne Urteil: „Wie war …?“")
+
+
+class TasteCards(BaseModel):
+    items: list[Card]
+    state: TasteState
+    message: str | None = None
+
+
+class TasteDuel(BaseModel):
+    a: Card | None = None
+    b: Card | None = None
+    state: TasteState
+    message: str | None = None
+
+
+class TasteAnswer(BaseModel):
+    profile_id: str
+    id: str
+    answer: Literal["love", "like", "dislike", "never"] = Field(description="Liebe ich (+2), interessiert mich / gut (+1), kein Interesse / nicht gut (-1), gar nicht (-2)")
+    source: Literal["swipe", "bewertung", "detail"] = "swipe"
+
+
+class TasteDuelAnswer(BaseModel):
+    profile_id: str
+    a: str
+    b: str
+    pick: Literal["a", "b", "both", "none"] = Field(description="Welcher Titel mehr Interesse weckt; `both` = beide, `none` = keiner")
+
+
+class TasteScores(BaseModel):
+    profile_id: str
+    ids: list[str] = Field(max_length=300)
+
+
+class TasteScoreResult(BaseModel):
+    ready: bool
+    scores: dict[str, float] = Field(description="Je Titel etwa -1 (passt nicht) bis +1 (passt gut); fehlt ein Titel, ist er unbekannt")
+
+
 class Download(BaseModel):
     id: int
     item_id: str | None = Field(None, description="ID des Films oder der Folge, wie sie `/items/{id}` kennt")
@@ -505,6 +555,7 @@ class Playback(BaseModel):
     audio_tracks: list[Track]
     subtitle_tracks: list[SubtitleTrack]
     next: Card | None = Field(None, description="Nächste Folge")
+    rate: bool = Field(False, description="Film (mit Geschmackslernen): Nach dem Ende „Wie war der Film?“ fragen und die Antwort mit POST /taste/answer (source bewertung) schicken")
     intro: Intro | None = Field(None, description="Intro der Folge, falls erkannt: dazwischen „Intro überspringen“ anbieten, Sprung auf end_ms")
     outro: Outro | None = Field(None, description="Abspann der Folge, falls für die Serie eingestellt; sonst gilt der Standard der Oberfläche")
     trickplay: Trickplay | None = Field(None, description="Vorschaubilder beim Spulen, falls vorhanden")

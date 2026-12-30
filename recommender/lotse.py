@@ -19,7 +19,7 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable
 
-from . import config
+from . import config, taste
 
 TICKS = 10_000_000
 NS = uuid.UUID("c3b7f0aa-52c1-4a6e-9d58-6d1f0c0a7e11")
@@ -100,6 +100,7 @@ class Lotse:
         self._profile_zeit: float | None = None
         self._erl: dict[str, tuple[float, str | None, frozenset]] = {}   # Profil -> (Zeit, Stand, erlaubte Kennungen), nur mit Altersgrenze
         self._nd: dict[str, tuple[float, dict]] = {}   # Profil -> (Zeit, Nutzerdaten)
+        self._gm: dict[str, tuple[float, taste.Modell]] = {}   # Profil -> (Zeit, Geschmacksmodell)
         self._hinweis_zeit = -1e9
         self._hinweis_wert: dict | None = None
         self._hls: dict[str, str] = {}                 # PlaySessionId -> HLS-Sitzung im Medienlotsen
@@ -464,6 +465,51 @@ class Lotse:
     def wunschsuche(self, user_id: str, text: str) -> list[dict]:
         from urllib.parse import quote
         return self._fetch(f"/intern/wunschsuche?profil={user_id}&q={quote(text)}")["treffer"]
+
+    # ---- Geschmack (Medienlotse: /intern/geschmack) ----
+
+    hat_geschmack = True
+
+    def geschmack_roh(self, user_id: str) -> dict:
+        """`urteile`, `signale` (Urteile plus Sehverhalten) und `unbewertet` (fertig gesehen, noch ohne Urteil) dieses Profils."""
+        return self._fetch(f"/intern/geschmack?profil={user_id}")
+
+    def geschmack_modell(self, user_id: str, frisch: bool = False) -> taste.Modell:
+        """Das Geschmacksmodell des Profils, 20 Sekunden gemerkt (ein neues Urteil macht es sofort ungültig)."""
+        self.auffrischen()
+        z = self._gm.get(user_id)
+        if z and not frisch and self._now() - z[0] < 20:
+            return z[1]
+        modell = taste.Modell(self.geschmack_roh(user_id)["signale"], self._items)
+        self._gm[user_id] = (self._now(), modell)
+        return modell
+
+    def sichtbare_titel(self, user_id: str) -> list[dict]:
+        """Filme und Serien, die dieses Profil sehen darf (ohne Nutzerdaten)."""
+        self.auffrischen()
+        erlaubt = self._erlaubt(user_id)
+        return [self._items[i] for k in ("Movie", "Series") for i in self._folder[k] if erlaubt is None or i in erlaubt]
+
+    def angespielte_titel(self, user_id: str) -> set[str]:
+        """Filme und Serien, von denen das Profil schon etwas gesehen oder angespielt hat (Folgen zählen für ihre Serie)."""
+        nd = self._daten(user_id)
+        out = set()
+        for i, d in nd["daten"].items():
+            if d.get("gesehen") or d.get("position_ms"):
+                out.add(nd["serien"][i][0] if i in nd["serien"] else i)
+        return out
+
+    def urteil_setzen(self, user_id: str, titel: str, urteil: int, quelle: str) -> str:
+        self.item(user_id, titel)       # unbekannt oder gesperrt: Fehler
+        r = self._fetch("/intern/geschmack", "PUT", {"profil": user_id, "titel": titel, "urteil": urteil, "quelle": quelle})
+        self._gm.pop(user_id, None)
+        return r["titel"]
+
+    def geschmack_vergessen(self, user_id: str, titel: str | None = None) -> int:
+        q = f"?profil={user_id}" + (f"&titel={urllib.parse.quote(titel, safe='')}" if titel else "")
+        n = self._fetch("/intern/geschmack" + q, "DELETE")["geloescht"]
+        self._gm.pop(user_id, None)
+        return n
 
     # ---- Verlauf und Empfehlungen (Medienlotse: /intern/verlauf, /intern/empfehlungen) ----
 

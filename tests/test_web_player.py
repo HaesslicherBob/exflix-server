@@ -18,7 +18,7 @@ def test_schaust_du_noch_einschlaf_timer_und_nachtmodus_sind_verdrahtet():
     # Zähler und Timer liegen außerhalb des Players (jede Folge ist ein neuer Player) und stehen vor `openPlayer`
     assert SRC.index("const autoplay = {") < SRC.index("export function openPlayer")
     # Beide automatischen Wechsel (Folgenende und Abspann-Frist) gehen über die Rückfrage, nur der Knopf nicht
-    assert 'video.addEventListener("ended", () => { if (info?.next) advance(); else leave(); });' in SRC
+    assert 'video.addEventListener("ended", () => { if (info?.next) advance(); else if (info?.rate) rateFilm(); else leave(); });' in SRC
     assert "advance(); }, wait);" in SRC
     assert "function goNext() { nextPressed = true; autoplay.chain = 0;" in SRC
     assert "autoplay.chain = 0; if (night.ctx" in SRC, "jede Eingabe beginnt die Kette neu"

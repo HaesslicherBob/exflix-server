@@ -37,6 +37,7 @@ GRUPPE = {"id": "g1", "name": "DVD", "gruppen": [{"name": "Disc 1", "vorhanden":
 HINWEIS = [None]    # Wartungshinweis des Fake-Medienlotsen
 EMPFEHLUNG = [{"id": 9, "von": "2" * 32, "von_name": "Luke", "titel": M, "seit": "2026-12-23T10:00:00", "notiz": "Unbedingt schauen"}]
 EMPFEHLUNGEN = []
+GESCHMACK = {"urteile": {}, "unbewertet": []}      # Titel -> Urteil im Fake-Medienlotsen
 WUENSCHE = [{"id": 5, "art": "serie", "tmdb": 1396, "titel": "Breaking Bad", "jahr": 2008, "poster": "/abcde.jpg", "profil": "x", "zeit": "2026-12-20T10:00:00",
              "status": "offen", "notiz": "", "kennung": None}]
 
@@ -186,6 +187,9 @@ class Medienlotse(BaseHTTPRequestHandler):
                                            {"titel": M, "art": "film", "zuletzt": "2026-01-01T10:00:00+00:00", "gesehen": False, "folge": None, "staffel": None, "nummer": None}]})
         if self.path.startswith("/intern/empfehlungen"):
             return self._json({"empfehlungen": EMPFEHLUNGEN})
+        if self.path.startswith("/intern/geschmack"):
+            sig = [{"titel": t, "wert": float(u), "quelle": "swipe", "grund": "ausdrücklich"} for t, u in GESCHMACK["urteile"].items()]
+            return self._json({"urteile": [], "signale": sig, "unbewertet": GESCHMACK["unbewertet"]})
         if self.path.startswith("/intern/nutzerdaten"):
             return self._json({"daten": {}, "favoriten": []})
         if self.path.startswith("/intern/wiedergabe"):
@@ -227,6 +231,10 @@ class Medienlotse(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n))
         if self.path == "/intern/folgen":
             return self._json(katalog_antwort(self.path, KATALOG, "POST", body))
+        if self.path == "/intern/geschmack":
+            Medienlotse.schreib.append((self.path, body))
+            GESCHMACK["urteile"][body["titel"]] = body["urteil"]
+            return self._json({"titel": body["titel"]})
         if self.path.startswith("/intern/profil/") and self.path.endswith("/startseite"):
             STARTSEITE.update(body)
             return self._json(STARTSEITE)
@@ -275,6 +283,12 @@ class Medienlotse(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         Medienlotse.schreib.append((self.path, None))
+        if self.path.startswith("/intern/geschmack"):
+            ziel = self.path.split("titel=")[1] if "titel=" in self.path else None
+            n = len(GESCHMACK["urteile"]) if ziel is None else int(GESCHMACK["urteile"].pop(ziel, None) is not None)
+            if ziel is None:
+                GESCHMACK["urteile"].clear()
+            return self._json({"geloescht": n})
         self._json({"wuensche": []} if self.path.startswith("/intern/wuensche") else {"ok": True})
 
     def log_message(self, *a):
@@ -938,3 +952,47 @@ def test_startseite_zeilen_ausblenden_und_filter_als_zeile(client):
     assert not [r for r in weg["rows"] if r["custom"]]
     assert client.delete(f"/api/v1/home/filters/{fid}", params=q).status_code == 404
     STARTSEITE.update({"aus": [], "filter": []})
+
+
+def test_geschmack_wischen_duell_und_vergessen(client):
+    GESCHMACK["urteile"].clear()
+    q = {"profile_id": U}
+    r = client.get("/api/v1/taste", params=q).json()
+    assert r["known"] == 0 and r["ready"] is False and r["left"] == 6
+    sw = client.get("/api/v1/taste/swipe", params=q).json()
+    ids = {c["id"] for c in sw["items"]}
+    assert ids == {M, S}, "nur Titel mit Bild und Beschreibung"
+    assert {c["id"] for c in client.get("/api/v1/taste/swipe", params={**q, "kind": "series"}).json()["items"]} == {S}
+    assert client.get("/api/v1/taste/swipe", params={**q, "exclude": f"{M},{S}"}).json()["items"] == []
+    d = client.get("/api/v1/taste/duel", params=q).json()
+    assert d["a"] is None and d["b"] is None and d["message"], "ein Film und eine Serie bilden kein Paar"
+
+    Medienlotse.schreib.clear()
+    a = client.post("/api/v1/taste/answer", json={**q, "id": M, "answer": "love"}).json()
+    assert a["known"] == 1 and ("/intern/geschmack", {"profil": U, "titel": M, "urteil": 2, "quelle": "swipe"}) in Medienlotse.schreib
+    client.post("/api/v1/taste/answer", json={**q, "id": S, "answer": "dislike", "source": "bewertung"})
+    assert GESCHMACK["urteile"] == {M: 2, S: -1}
+    assert client.post("/api/v1/taste/answer", json={**q, "id": "9" * 32, "answer": "like"}).status_code == 404
+    assert client.post("/api/v1/taste/answer", json={**q, "id": M, "answer": "super"}).status_code == 422
+
+    GESCHMACK["urteile"].clear()
+    client.post("/api/v1/taste/duel", json={**q, "a": M, "b": S, "pick": "a"})
+    assert GESCHMACK["urteile"] == {M: 1, S: -1}
+    client.post("/api/v1/taste/duel", json={**q, "a": M, "b": S, "pick": "both"})
+    assert GESCHMACK["urteile"] == {M: 1, S: 1}
+    assert client.post("/api/v1/taste/duel", json={**q, "a": M, "b": M, "pick": "a"}).status_code == 400
+
+    sc = client.post("/api/v1/taste/scores", json={**q, "ids": [M, S]}).json()
+    assert sc == {"ready": False, "scores": {}}, "zu wenig Antworten: keine Werte"
+    assert client.delete(f"/api/v1/taste/{M}", params=q).json()["known"] == 1
+    assert client.delete("/api/v1/taste", params=q).json()["known"] == 0 and GESCHMACK["urteile"] == {}
+
+
+def test_geschmack_bewertung_nach_film(client):
+    GESCHMACK["urteile"].clear()
+    GESCHMACK["unbewertet"] = [{"titel": M, "art": "film", "zuletzt": "2026-12-30T10:00:00"}]
+    try:
+        r = client.get("/api/v1/taste", params={"profile_id": U}).json()
+        assert [c["id"] for c in r["to_rate"]] == [M]
+    finally:
+        GESCHMACK["unbewertet"] = []
