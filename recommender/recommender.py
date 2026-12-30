@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import logging
 import random
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 
+from . import taste
 from .index import Index, split_genres
 from .backend import norm_id
 from .library import Library
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from .lotse import Lotse
 
 CANDIDATES = 120
+log = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -70,7 +73,25 @@ class Recommender:
         raw = it.get("SeriesId") if it.get("Type") == "Episode" else it.get("Id")
         return norm_id(raw) if raw else None
 
-    def fuer_dich(self, watched: list[str], seen: set[str], seed: str) -> RowPlan:
+    def geschmack_zeile(self, user_id: str, seen: set[str], seed: str) -> RowPlan | None:
+        """„Für dich“ nach dem gelernten Geschmack, sobald es genug Antworten gibt (Medienlotse); sonst None."""
+        if not getattr(self.jf, "hat_geschmack", False):
+            return None
+        try:
+            modell = self.jf.geschmack_modell(user_id, frisch=True)
+            if not modell.bereit:
+                return None
+            erlaubt = seen | self.jf.angespielte_titel(user_id)
+            picks = taste.rangliste(modell, self.jf.sichtbare_titel(user_id), erlaubt, CANDIDATES, random.Random(seed))
+        except Exception as e:     # Geschmack ist Zugabe: bei Fehlern bleibt die bisherige Zeile
+            log.warning("Geschmack nicht berechnet: %s", type(e).__name__)
+            return None
+        ids = [t["Id"] for t in picks]
+        return RowPlan("fuer_dich", "Nach deinem Geschmack", ids) if len(ids) >= 6 else None
+
+    def fuer_dich(self, watched: list[str], seen: set[str], seed: str, user_id: str | None = None) -> RowPlan:
+        if user_id and (gelernt := self.geschmack_zeile(user_id, seen, seed)):
+            return gelernt
         genres: Counter = Counter()
         for tid in watched:
             genres.update(split_genres((self.index.by_id.get(tid) or {}).get("genres")))
@@ -126,7 +147,7 @@ class Recommender:
         seen = self.library.catalog.twins(watched)  # auch die Fassung in der anderen Bibliothek
         seed = f"{user_id}{date.today().isoformat()}"
         rows = [
-            self.fuer_dich(watched, seen, seed),
+            self.fuer_dich(watched, seen, seed, user_id),
             shared["trending"],
             shared["neu"],
             *self.weil_du_gesehen(watched, seen),

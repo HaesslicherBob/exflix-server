@@ -34,12 +34,19 @@ export const matchesMood = (card, mood) => {
 export function score(card, listNames, rnd = Math.random()) {
   return listNames.length * 3 + (card.played ? -4 : 2) + (card.progress ? 1 : 0) + rnd * 2;
 }
-export function reasons(card, { listNames = [], unplayedForAll = true, names = [] } = {}) {
+/** Geschmack der gewählten Profile (Werte -1 bis +1 je Profil mit genug gelernten Antworten): Mittel zählt, wem es klar nicht gefällt, drückt stark. Leer = keine Angabe. */
+export function tasteBonus(values) {
+  if (!values.length) return 0;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return mean * 6 - (Math.min(...values) < -0.25 ? 3 : 0);
+}
+export function reasons(card, { listNames = [], unplayedForAll = true, names = [], taste = 0 } = {}) {
   const out = [];
   if (listNames.length) out.push(listNames.length === names.length && names.length > 1 ? "Steht auf der Liste von euch allen" : `Steht auf der Liste von ${listNames.join(" und ")}`);
   if (unplayedForAll) out.push(names.length > 1 ? "Noch keiner von euch hat es gesehen" : "Noch nicht gesehen");
   if (card.type === "movie" && card.runtime_ms) out.push(`Läuft ca. ${Math.round(card.runtime_ms / 60000)} Min.`);
   if (card.type === "series") out.push("Serie: eine Folge zum Probieren");
+  if (taste > 0.12) out.push(names.length > 1 ? "Passt zum Geschmack von euch" : "Passt zu deinem Geschmack");
   if (card.genres?.length) out.push(card.genres.slice(0, 2).join(", "));
   return out;
 }

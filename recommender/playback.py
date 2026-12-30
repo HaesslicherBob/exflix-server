@@ -263,6 +263,7 @@ def open_playback(jf: Lotse, req: PlaybackRequest, availability: Availability | 
     nxt = jf.episode_after(uid, item) if item.get("Type") == "Episode" else None
     extras = _extras(jf, item)
     return Playback(
+        rate=item.get("Type") == "Movie" and bool(getattr(jf, "hat_geschmack", False)),
         item_id=iid, session_id=f"{device}.{data.get('PlaySessionId') or ''}",
         title=info.title, subtitle=info.subtitle, mode=mode, url=url, start_ms=start_ms,
         duration_ms=to_ms(src.get("RunTimeTicks")) or info.runtime_ms,   # auch ungelesen: sonst zählt im Browser die bisher gepufferte Länge (MKV ohne Dauer im Kopf)

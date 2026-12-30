@@ -5,7 +5,8 @@ import { api, asProfile, session } from "./api.js";
 import { button, drawer, h, picture, toast, waiting } from "./ui.js";
 import { focus, focusFirst } from "./nav.js";
 import { trailerButton } from "./trailer.js";
-import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesMood, reasons, score, tally, timeState } from "./kompass-logik.js";
+import { taste } from "./entdecken.js";
+import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesMood, reasons, score, tally, tasteBonus, timeState } from "./kompass-logik.js";
 
 const KEY = "kino.kompass", LOOK = "kino.kompass.look";
 const load = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; } };
@@ -121,10 +122,14 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       Promise.all(picked.map(async (p) => ({ name: p.name, ids: new Set(((await (p.id === me.id ? api.watchlist() : asProfile(p.id).watchlist()).catch(() => ({ rows: [] }))).rows || []).flatMap((r) => r.items.map((c) => c.id))) }))),
       cfg.kind === "weiter" ? resume() : pool(kinds)]);
     if (!el.isConnected) return;
+    const keyOf = (c) => c.series_id || c.id;
+    // Gelernter Geschmack je gewähltem Profil (Wert -1 bis +1); wer noch zu wenig beantwortet hat, zählt nicht mit
+    const likes = (await Promise.all(picked.map((p) => taste.scores(p.id, [...new Set([...cards.values()].map(keyOf))].slice(0, 300)).catch(() => null)))).filter((r) => r?.ready);
+    const tasteOf = (c) => likes.map((r) => r.scores[keyOf(c)]).filter((v) => v != null);
     const { restS, over } = timeState(times);
     if (over.length) return notice(`Für ${over.join(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${over.length > 1 ? "sie" : over[0]}.`);
     const ranked = [...cards.values()].filter((c) => fitsTime(c, cfg.time, restS) && (cfg.kind === "weiter" || matchesMood(c, cfg.mood)))
-      .map((c) => ({ c, on: lists.filter((l) => l.ids.has(c.id)).map((l) => l.name) })).map((x) => ({ ...x, s: score(x.c, x.on) })).sort((a, b) => b.s - a.s);
+      .map((c) => ({ c, on: lists.filter((l) => l.ids.has(c.id)).map((l) => l.name) })).map((x) => ({ ...x, taste: tasteOf(x.c), s: score(x.c, x.on) + tasteBonus(tasteOf(x.c)) })).sort((a, b) => b.s - a.s);
     const shown = new Set();
     const nextThree = async () => {                              // jedes andere Profil muss den Titel sehen dürfen (404 = nicht freigegeben) und darf ihn noch nicht gesehen haben
       const found = [];
@@ -160,7 +165,7 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       return h("article", { class: `k-card${big ? " big" : ""}` },
         picture(c.images.card || c.images.poster, big ? 800 : 480, c.title, "pic"),
         h("h3", {}, c.title), h("p", { class: "hint" }, (c.meta?.length ? c.meta.slice(0, 3) : [c.year]).filter(Boolean).join(" · ")),
-        h("ul", { class: "k-why" }, (episode ? episodeReasons(c, cfg.time) : reasons(c, { listNames: x.on, unplayedForAll: x.all, names: n })).map((t) => h("li", {}, t))),
+        h("ul", { class: "k-why" }, (episode ? episodeReasons(c, cfg.time) : reasons(c, { listNames: x.on, unplayedForAll: x.all, names: n, taste: x.taste?.length ? x.taste.reduce((a, b) => a + b, 0) / x.taste.length : 0 })).map((t) => h("li", {}, t))),
         h("div", { class: "buttons", "data-nav": "x" },
           button(episode ? "Weiterschauen" : movie ? "Starten" : "Ansehen", () => (movie || episode ? play(c.id) : open(c)), { primary: true, icon: "play", "data-key": "k-play-" + c.id, "data-autofocus": big }),
           button("Details", () => open(c), { icon: "info", bare: true, "data-key": "k-info-" + c.id }), trailer,

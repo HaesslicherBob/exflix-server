@@ -543,7 +543,24 @@ export function openPlayer(itemId, { restart, version, leave, replace }) {
     viaServer = true; // Originaldatei fällt aus: über den Server, der auch andere Fassungen versucht
     load({ start_ms: Math.round(position()), ...(started ? { version_id: info.versions.find((v) => v.selected)?.id } : {}), client: { containers: ["none"] } });
   });
-  video.addEventListener("ended", () => { if (info?.next) advance(); else leave(); });
+  video.addEventListener("ended", () => { if (info?.next) advance(); else if (info?.rate) rateFilm(); else leave(); });
+  // Film zu Ende: „Wie war der Film?“ Die Antwort lehrt das System den Geschmack; ohne Eingabe geht es nach 25 s zurück.
+  function rateFilm() {
+    const id = info.item_id;
+    let left = 25;
+    const note = h("p", { class: "muted" });
+    const tick = () => { note.textContent = `Das hilft, bessere Vorschläge zu machen. Ohne Antwort geht es in ${left} s zurück.`; };
+    tick();
+    const timer = setInterval(() => { left -= 1; if (left <= 0) { clearInterval(timer); if (!closed) leave(); } else tick(); }, 1000);
+    const send = (answer) => { clearInterval(timer); if (answer) fetch("/api/v1/taste/answer", { method: "POST", headers: { "Content-Type": "application/json", "X-Exflix": "1" }, body: JSON.stringify({ profile_id: session.profile.id, id, answer, source: "bewertung" }) }).catch(() => {}); leave(); };
+    overlay.replaceChildren(h("div", { class: "screen center", "data-modal": true, style: { background: "rgba(0,0,0,.88)" } }, h("h1", {}, "Wie war der Film?"), h("div", { style: { margin: "1rem 0 2rem" } }, note),
+      h("div", { class: "buttons", "data-nav": "x" },
+        button("Super", () => send("love"), { icon: "heart", "data-autofocus": true }),
+        button("Gut", () => send("like"), { icon: "check" }),
+        button("Nicht gut", () => send("dislike"), { icon: "close" }),
+        button("Später", () => send(null), { icon: "next" }))));
+    focusFirst();
+  }
   // Klick aufs Bild: Pause, Doppelklick: Vollbild. Die Leiste liegt über dem Video, zählt aber nur an freien Stellen.
   let clickTimer;
   const onPicture = (e) => e.target === video || ["DIV", "HEADER", "FOOTER"].includes(e.target.tagName) && e.target.closest(".osd");
