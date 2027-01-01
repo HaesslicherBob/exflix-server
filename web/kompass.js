@@ -6,15 +6,15 @@ import { button, drawer, h, picture, toast, waiting } from "./ui.js";
 import { focus, focusFirst } from "./nav.js";
 import { trailerButton } from "./trailer.js";
 import { taste } from "./entdecken.js";
-import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesMood, reasons, score, tally, tasteBonus, timeState } from "./kompass-logik.js";
+import { DEFAULTS, KINDS, MOODS, WHO_TIME, choiceText, dayKey, episodeReasons, fitsTime, lookFor, matchesGenres, matchesMood, reasons, score, tally, tasteBonus, toggleGenre, timeState } from "./kompass-logik.js";
 
 const KEY = "kino.kompass", LOOK = "kino.kompass.look";
 const load = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; } };
 const DAYS = "kino.kompass.tage";
 const dayMap = () => { try { return JSON.parse(localStorage.getItem(DAYS)) || {}; } catch { return {}; } };
-const rememberDay = (profileId, c) => { try { const m = dayMap(); m[dayKey(profileId, new Date().getDay())] = { time: c.time, kind: c.kind, mood: c.mood }; localStorage.setItem(DAYS, JSON.stringify(m)); } catch { /* gesperrter Speicher */ } };
+const rememberDay = (profileId, c) => { try { const m = dayMap(); m[dayKey(profileId, new Date().getDay())] = { time: c.time, kind: c.kind, mood: c.mood, with: c.with || [], without: c.without || [] }; localStorage.setItem(DAYS, JSON.stringify(m)); } catch { /* gesperrter Speicher */ } };
 const lastDay = (profileId) => dayMap()[dayKey(profileId, new Date().getDay())] || null;
-const save = (c) => { try { localStorage.setItem(KEY, JSON.stringify({ time: c.time, kind: c.kind, mood: c.mood })); } catch { /* gesperrter Speicher */ } };
+const save = (c) => { try { localStorage.setItem(KEY, JSON.stringify({ time: c.time, kind: c.kind, mood: c.mood, with: c.with || [], without: c.without || [] })); } catch { /* gesperrter Speicher */ } };
 
 // ---- Helligkeit: gedämpft (Standard, blendet abends nicht), hell oder nach Uhrzeit ----
 const LOOKS = [["dunkel", "Gedämpft"], ["hell", "Hell"], ["auto", "Nach Uhrzeit"]];
@@ -41,6 +41,11 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
   if (!fresh()) return;
   const me = session.profile;
   const who = new Set([me.id]), unlocked = new Set();          // gewählte Profile; per PIN freigeschaltete (werden beim Verlassen wieder gesperrt)
+  let genreNames = [];                                           // alle Genres des Katalogs (Filme + Serien) für die Genre-Regeln
+  Promise.all(["movies", "series"].map((k) => api.options(k).catch(() => null))).then((o) => {
+    genreNames = [...new Set(o.flatMap((x) => x?.filters.find((f) => f.id === "genre")?.options.map((g) => g.label) || []))].sort((a, b) => a.localeCompare(b, "de"));
+    if (body.querySelector(".k-body > h1, h1")?.textContent.startsWith("Was schauen")) ask();
+  });
   const names = () => profiles.filter((p) => who.has(p.id)).map((p) => p.name);
   const body = h("div", { class: "k-body", "data-block": true });
   const el = h("section", { class: "screen kompass scroll", "data-align": "start" }, navBar("home"), body);
@@ -81,8 +86,11 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       h("h2", {}, "Was darf es sein?"), chips(KINDS, cfg.kind, (v) => { cfg.kind = v; ask(); }),
       h("h2", {}, "Wie viel Zeit?"), chips(WHO_TIME, cfg.time, (v) => { cfg.time = v; ask(); }),
       h("h2", {}, "Stimmung"), chips(MOODS.map((m) => [m.id, m.label]), cfg.mood, (v) => { cfg.mood = v; ask(); }),
+      ...(genreNames.length ? [
+        h("h2", {}, "Muss enthalten"), h("div", { class: "k-genres" }, chips(genreNames.map((g) => [g, g]), new Set(cfg.with), (g) => { Object.assign(cfg, toggleGenre(cfg, "with", g)); ask(); }, true)),
+        h("h2", {}, "Auf keinen Fall"), chips(genreNames.map((g) => ["x:" + g, g]), new Set(cfg.without.map((g) => "x:" + g)), (id) => { Object.assign(cfg, toggleGenre(cfg, "without", id.slice(2))); ask(); }, true)] : []),
       h("div", { class: "buttons", "data-nav": "x" }, button("Vorschläge zeigen", () => { save(cfg); suggest(); }, { primary: true, icon: "play", "data-key": "k-go", "data-autofocus": true }),
-        ...(lastDay(me.id) ? [button(`Wie letzten ${weekday}: ${choiceText(lastDay(me.id))}`, () => { Object.assign(cfg, lastDay(me.id)); save(cfg); suggest(); }, { icon: "clock", "data-key": "k-day" })] : [])),
+        ...(lastDay(me.id) ? [button(`Wie letzten ${weekday}: ${choiceText(lastDay(me.id))}`, () => { Object.assign(cfg, { with: [], without: [] }, lastDay(me.id)); save(cfg); suggest(); }, { icon: "clock", "data-key": "k-day" })] : [])),
       wait);
     continueRow(wait);
     focusFirst();
@@ -103,8 +111,10 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
       const opt = await api.options(kind).catch(() => null);
       const genre = opt?.filters.find((f) => f.id === "genre")?.options || [];
       const mood = MOODS.find((m) => m.id === cfg.mood);
-      const ids = genre.filter((g) => mood.genres.some((w) => g.label.toLowerCase().includes(w))).slice(0, 4);
-      const queries = ids.length ? ids.map((g) => ({ f: `genre:${g.id}`, limit: 40 })) : [{ limit: mood.before ? 200 : 80 }];
+      const wanted = genre.filter((g) => cfg.with.some((w) => w.toLowerCase() === g.label.toLowerCase()));
+      if (cfg.with.length && !wanted.length) continue;        // dieses Genre gibt es in dieser Art nicht
+      const ids = cfg.with.length ? wanted.slice(0, 2) : genre.filter((g) => mood.genres.some((w) => g.label.toLowerCase().includes(w))).slice(0, 4);
+      const queries = ids.length ? ids.map((g) => ({ f: `genre:${g.id}`, limit: cfg.with.length ? 120 : 40 })) : [{ limit: mood.before ? 200 : 80 }];
       const pages = await Promise.all(queries.map((q) => { const u = new URLSearchParams({ sort: "random", limit: q.limit }); if (q.f) u.append("f", q.f); return api.library(kind, u).catch(() => ({ items: [] })); }));
       pages.flatMap((d) => d.items).forEach(add);
     }
@@ -128,7 +138,7 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
     const tasteOf = (c) => likes.map((r) => r.scores[keyOf(c)]).filter((v) => v != null);
     const { restS, over } = timeState(times);
     if (over.length) return notice(`Für ${over.join(" und ")} ist die Fernsehzeit für jetzt aufgebraucht. Wählt ohne ${over.length > 1 ? "sie" : over[0]}.`);
-    const ranked = [...cards.values()].filter((c) => fitsTime(c, cfg.time, restS) && (cfg.kind === "weiter" || matchesMood(c, cfg.mood)))
+    const ranked = [...cards.values()].filter((c) => fitsTime(c, cfg.time, restS) && cfg.kind === "weiter" || (matchesGenres(c, cfg) && matchesMood(c, cfg.mood)))
       .map((c) => ({ c, on: lists.filter((l) => l.ids.has(c.id)).map((l) => l.name) })).map((x) => ({ ...x, taste: tasteOf(x.c), s: score(x.c, x.on) + tasteBonus(tasteOf(x.c)) })).sort((a, b) => b.s - a.s);
     const shown = new Set();
     const nextThree = async () => {                              // jedes andere Profil muss den Titel sehen dürfen (404 = nicht freigegeben) und darf ihn noch nicht gesehen haben
@@ -156,7 +166,7 @@ export async function kompassStart({ fresh, mount, navBar, play, open }) {
     focusFirst();
   }
   function show(list, more, times, heading) {
-    if (!list.length) return notice("Für diese Auswahl gibt es nichts, das für alle passt. Lockert Zeit oder Stimmung, oder nehmt ein Profil heraus.");
+    if (!list.length) return notice("Für diese Auswahl gibt es nichts, das für alle passt. Lockert Zeit, Stimmung oder Genre-Regeln, oder nehmt ein Profil heraus.");
     const n = names();
     const cardFor = (x, big) => {
       const c = x.c, movie = c.type === "movie", episode = c.type === "episode";
