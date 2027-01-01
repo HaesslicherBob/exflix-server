@@ -34,7 +34,7 @@ def test_mehrere_profile_regeln_im_code():
 @pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
 def test_logik():
     script = f"""
-import {{ fitsTime, matchesMood, timeState, lookFor, reasons, score, tally, episodesFit, episodeReasons, dayKey, choiceText }} from "{(WEB / 'kompass-logik.js').as_posix()}";
+import {{ fitsTime, matchesMood, timeState, lookFor, reasons, score, tally, episodesFit, episodeReasons, dayKey, choiceText, matchesGenres, toggleGenre }} from "{(WEB / 'kompass-logik.js').as_posix()}";
 const m = (min, extra = {{}}) => ({{ type: "movie", runtime_ms: min * 60000, genres: ["Komödie"], year: 1990, ...extra }});
 console.log(JSON.stringify([
   fitsTime(m(90), "mittel", null), fitsTime(m(90), "mittel", 3600), fitsTime(m(20), "kurz", null), fitsTime(m(150), "lang", null),
@@ -50,6 +50,10 @@ console.log(JSON.stringify([
   episodeReasons({{ subtitle: "S2 F4", progress_text: "noch 31 Min.", runtime_ms: 42 * 60000 }}, "mittel"),
   dayKey("p1", 2), choiceText({{ kind: "film", time: "mittel", mood: "lachen" }}),
   fitsTime({{ type: "episode", runtime_ms: 99 * 60000 }}, "kurz", null),
+  matchesGenres({{ genres: ["Krimi", "Komödie"] }}, {{ with: ["krimi"], without: [] }}), matchesGenres({{ genres: ["Krimi"] }}, {{ with: ["Krimi", "Komödie"] }}),
+  matchesGenres({{ genres: ["Krimi", "Horror"] }}, {{ with: ["Krimi"], without: ["Horror"] }}), matchesGenres({{ genres: [] }}, {{ without: ["Horror"] }}), matchesGenres({{ genres: [] }}, {{ with: ["Krimi"] }}),
+  toggleGenre({{ with: ["A"], without: ["B"] }}, "without", "A"), toggleGenre({{ with: [], without: ["B"] }}, "without", "B"),
+  choiceText({{ kind: "film", time: "mittel", mood: "egal", with: ["Krimi"], without: ["Horror", "Anime"] }}),
 ]));
 """
     out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout
@@ -64,3 +68,7 @@ console.log(JSON.stringify([
     assert r[20:23] == [2, None, 1]
     assert r[23] == ["S2 F4 · noch 31 Min.", "Zeit für 2 Folgen"]
     assert r[24] == "p1:2" and r[25] == "Film · ca. 90 Min. · Zum Lachen" and r[26] is True
+    assert r[27:32] == [True, False, False, True, False], "mit/ohne Genre"
+    assert r[32] == {"with": [], "without": ["B", "A"]}
+    assert r[33] == {"with": [], "without": []}
+    assert r[34] == "Film · ca. 90 Min. · Überrasch uns · mit Krimi · ohne Horror, Anime"

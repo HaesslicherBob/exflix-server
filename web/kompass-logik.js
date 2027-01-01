@@ -9,7 +9,19 @@ export const MOODS = [
   { id: "frueher", label: "Wie früher", genres: [], before: 2000 },
   { id: "egal", label: "Überrasch uns", genres: [] },
 ];
-export const DEFAULTS = { time: "mittel", kind: "film", mood: "egal" };
+export const DEFAULTS = { time: "mittel", kind: "film", mood: "egal", with: [], without: [] };
+
+/** Genre-Regeln: `with` = muss ALLE diese Genres enthalten, `without` = darf KEIN einziges davon enthalten (Groß/Klein egal). Titel ohne Genre-Angabe fallen nur bei `with` heraus. */
+export function matchesGenres(card, { with: need = [], without: ban = [] } = {}) {
+  const have = new Set((card.genres || []).map((g) => g.toLowerCase()));
+  return need.every((g) => have.has(g.toLowerCase())) && !ban.some((g) => have.has(g.toLowerCase()));
+}
+/** Auswahl umschalten: ein Genre steht nie zugleich in „muss“ und „auf keinen Fall“. */
+export function toggleGenre(cfg, side, genre) {
+  const other = side === "with" ? "without" : "with";
+  const list = cfg[side] || [];
+  return { ...cfg, [side]: list.includes(genre) ? list.filter((g) => g !== genre) : [...list, genre], [other]: (cfg[other] || []).filter((g) => g !== genre) };
+}
 
 /** Passt die Laufzeit (ms)? `rest_s` ist die kleinste Restzeit der gewählten Profile (null = keine Grenze). Serien: Länge der Folgen unbekannt, sie gelten als passend. */
 export function fitsTime(card, time, restS) {
@@ -71,7 +83,7 @@ export const episodeReasons = (card, time) => [
 
 // ---- Abend-Assistent: letzte Wahl je Profil und Wochentag ----
 export const dayKey = (profileId, weekday) => `${profileId}:${weekday}`;
-export const choiceText = (c) => [KINDS.find((k) => k[0] === c.kind)?.[1], WHO_TIME.find((t) => t[0] === c.time)?.[1], MOODS.find((m) => m.id === c.mood)?.label].filter(Boolean).join(" · ");
+export const choiceText = (c) => [KINDS.find((k) => k[0] === c.kind)?.[1], WHO_TIME.find((t) => t[0] === c.time)?.[1], MOODS.find((m) => m.id === c.mood)?.label, c.with?.length ? `mit ${c.with.join(" + ")}` : null, c.without?.length ? `ohne ${c.without.join(", ")}` : null].filter(Boolean).join(" · ");
 
 // ---- Abstimmung reihum: Stimmen sind Titel-Kennungen, `order` die Rangfolge der Vorschläge (bei Gleichstand gewinnt der bessere) ----
 export function tally(votes, order) {
